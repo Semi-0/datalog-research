@@ -689,8 +689,10 @@
       (require-open! host)
       (let [result (session/advance (current-session host) (transform (current-session host)))]
         (publish! host (:session result))
-        (swap! (runtime-session host) update ::pending into
-               (mapv #(hash-map :input %) (:next-inputs result)))
+        (swap! (runtime-session host)
+               (fn [view]
+                 (cond-> (update view ::pending into (mapv #(hash-map :input %) (:next-inputs result)))
+                   (seq (:requests result)) (assoc ::delivery-ready? true))))
         (wake! host)
         :accepted))))
 
