@@ -93,6 +93,12 @@
                           \n (do (.append out \newline) (recur (+ i 2) out))
                           \r (do (.append out \return) (recur (+ i 2) out))
                           \t (do (.append out \tab) (recur (+ i 2) out))
+                          \u (let [end (+ j 5)
+                                   digits (when (<= end (count s)) (subs s (inc j) end))]
+                               (when-not (and digits (re-matches #"[0-9a-fA-F]{4}" digits))
+                                 (error s j "invalid Unicode escape"))
+                               (.append out (char (Integer/parseInt digits 16)))
+                               (recur end out))
                           (error s j "unsupported string escape"))))
           :else (do (.append out ch)
                     (recur (inc i) out)))))))
