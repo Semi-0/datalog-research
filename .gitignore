@@ -21,3 +21,8 @@ __pycache__/
 /benchmark/gx10-langgraph/node_modules
 
 /target/ci/
+
+# Local environment and TLS credentials
+/.env
+/.env.local
+/xr-local.p12
