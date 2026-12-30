@@ -4,6 +4,7 @@
             [propagators.cells.value :as value]
             [propagators.core :as core]
             [propagators.datastructures.reducer-cell :as reducer]
+            [propagators.datastructures.reducer-subnet :as subnet]
             [propagators.datastructures.compound-object :as obj]
             [propagators.install :as i]
             [propagators.message :refer [message]]
@@ -170,7 +171,7 @@
                :out out-id})
          (i/car :head :xs)
          (i/cdr :rest :xs)
-        (i/reducer-slot :collect
+         (i/reducer-slot :collect
                          default-merge-net
                          collect-reducer-net
                          [:head (:scope ctx)]
@@ -184,7 +185,7 @@
   (let [v (merge/strongest-value (reducer/reducer-cell :r
                                                        default-merge-net
                                                        map-reducer-net)
-                                net/empty-net)]
+                                 net/empty-net)]
     (is (reducer/reduced-value? v))
     (is (= {} (reducer/reduced-result v)))
     (is (= #{[:reducer/id :r]} (reducer/reduced-dependence v)))))
@@ -235,12 +236,12 @@
                                                        default-merge-net
                                                        map-reducer-net
                                                        {:a 1})
-                                net/empty-net)
+                                 net/empty-net)
         b (merge/strongest-value (reducer/reducer-cell :r
                                                        default-merge-net
                                                        map-reducer-net
                                                        {:a 2})
-                                net/empty-net)]
+                                 net/empty-net)]
     (is (not= (reducer/reduced-epoch a)
               (reducer/reduced-epoch b)))))
 
@@ -329,3 +330,14 @@
 (deftest reducer-cell-namespace-does-not-call-merge-cell-entry
   (is (not (re-find #"merge-cell-entry"
                     (slurp "propagators/datastructures/reducer_cell.clj")))))
+
+(deftest reducer-subnet-requires-exactly-the-three-structural-keys
+  (let [valid (subnet/reducer-subnet nil false 0)
+        examples [valid (into (sorted-map) valid)
+                  (dissoc valid :source)
+                  (assoc valid :extra nil)
+                  (assoc (dissoc valid :init) :initial 0)
+                  {:payload 42} {} nil [1 2 3]]]
+    (doseq [x examples]
+      (is (= (and (map? x) (= #{:source :merge-net :init} (set (keys x))))
+             (subnet/reducer-subnet? x))))))

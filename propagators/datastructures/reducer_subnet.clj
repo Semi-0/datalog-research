@@ -17,9 +17,8 @@
    :merge-net merge-net
    :init init})
 
-(defn reducer-subnet?
-  [x]
-  (and (map? x)
+(defn reducer-subnet? [x]
+  (and (map? x) (= 3 (count x))
        (= #{:source :merge-net :init} (set (keys x)))))
 
 (defn source [x] (:source x))
