@@ -13,16 +13,14 @@
 (defn runtime-topology-value [network key]
   (get (runtime-topology network) key))
 
-(defn declare-frame-addresses
-  ([network env-id source-id chain-id]
-   (declare-frame-addresses network env-id source-id chain-id nil))
-  ([network env-id source-id chain-id parent-id]
-   (net/update-net-dict-entry
-    network lexical-topology-key
-    #(cond-> (-> (or % {})
-                 (assoc-in [:frames env-id :scope/source-id] source-id)
-                 (assoc-in [:frames env-id :scope/chain-id] chain-id))
-       parent-id (assoc-in [:frames env-id :parent-id] parent-id)))))
+(defn declare-frame-addresses [network env-id source-id chain-id & [parent-id depth-id]]
+  (net/update-net-dict-entry
+   network lexical-topology-key
+   #(cond-> (-> (or % {})
+                (assoc-in [:frames env-id :scope/source-id] source-id)
+                (assoc-in [:frames env-id :scope/chain-id] chain-id)
+                (assoc-in [:frames env-id :scope/depth-id] depth-id))
+      parent-id (assoc-in [:frames env-id :parent-id] parent-id))))
 
 (defn declare-binding-address [network env-id sym binding-id]
   (net/update-net-dict-entry

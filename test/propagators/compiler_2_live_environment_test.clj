@@ -1,6 +1,8 @@
 (ns propagators.compiler-2-live-environment-test
   (:require [clojure.test :refer [deftest is]]
             [propagators.cells.value :as value]
+            [propagators.compiler-2.model.env.binding :as binding]
+            [propagators.datastructures.compound-object :as obj]
             [propagators.compiler-2.model.env.index :as index]
             [propagators.compiler-2.model.env :as env]
             [propagators.core :as core]
@@ -128,3 +130,53 @@
     (is (= {:status :found :binding/id b}
            (lookup (assoc many [:current-binding child 'x] b))))
     (is (= [child child child] @scans))))
+
+(defn- reflected [network frame slot]
+  (let [[id props installed] (obj/install-slot-access network slot frame (ids/new-node-id))]
+    (net/network-cell-strongest (nb/run-propagators installed props) id)))
+
+(deftest sibling-frames-share-live-parent-cells-and-keep-their-own-addresses
+  (let [[root left right] (repeatedly 3 ids/new-node-id)
+        r (env/declare-root net/empty-net root [])
+        l (env/declare-child (:net r) root left [])
+        h (env/declare-child (:net l) root right [])
+        frames (get (net/network-dict-entry (:net h) index/lexical-topology-key) :frames)
+        parent-key [:compiler-2 :root-env root]
+        root-label [:env/root root]]
+    (doseq [order [[r l h] [h l r]]]
+      (let [n (nb/run-propagators (:net h) (vec (mapcat :props order)))
+            object (obj/as-accessor-network (net/network-cell-strongest n root))]
+        (doseq [[slot role] [[env/env-depth-key :depth] [env/env-scope-chain-key :chain]]]
+          (is (= #{(binding/stable-node-id parent-key role)}
+                 (obj/accessor-parent-ids object slot))))
+        (doseq [child [left right]]
+          (let [id (binding/stable-node-id [:compiler-2 :sub-env root child] :child-chain)
+                chain [root-label [:env/child child]]]
+            (is (= id (:scope/chain-id (frames child))))
+            (is (= chain (net/network-cell-strongest n id)
+                   (reflected n child env/env-scope-chain-key)))
+            (is (= 1 (reflected n child env/env-depth-key)))))))))
+
+(deftest descendants-observe-a-root-declared-after-they-settle
+  (let [[root child grand] (repeatedly 3 ids/new-node-id)
+        c (env/declare-child (nb/ensure-cell net/empty-net root) root child [])
+        g (env/declare-child (:net c) child grand [])
+        before (run g (:props c))
+        after (run (env/declare-root before root []) [])]
+    (doseq [key [env/env-depth-key env/env-scope-chain-key]]
+      (is (value/nothing? (reflected before grand key))))
+    (is (= 2 (reflected after grand env/env-depth-key)))
+    (is (= [[:env/root root] [:env/child child] [:env/child grand]]
+           (reflected after grand env/env-scope-chain-key)))))
+
+(deftest unindexed-parent-depth-is-independent-of-its-chain-length
+  (let [[root child depth chain] (repeatedly 4 ids/new-node-id)
+        base (nb/install-cells [root child depth chain])
+        [d n] ((obj/p:slot env/env-depth-key depth root) base)
+        [c n] ((obj/p:slot env/env-scope-chain-key chain root) n)
+        external (-> n (nb/seed-cell depth 9) (nb/seed-cell chain [[:env/root root]])
+                     (nb/run-propagators [d c]))
+        final (run (env/declare-child external root child []) [])]
+    (is (= 10 (reflected final child env/env-depth-key)))
+    (is (= [[:env/root root] [:env/child child]]
+           (reflected final child env/env-scope-chain-key)))))

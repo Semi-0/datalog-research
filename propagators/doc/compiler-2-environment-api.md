@@ -57,6 +57,12 @@ A child frame adds live parent, scope, chain, depth, and declared-local slots.
 The declared local-name set is complete when the frame is created. A local
 declaration blocks parent traversal even while its value is unavailable.
 
+The frame index records the addresses of the live scope chain and depth cells.
+Children read these cells directly when both addresses are available. For a late
+or external parent, slot readers connect the child as the parent becomes
+available. A reflected depth may differ from the length of the chain. Inspect
+the frame slots directly instead of counting intermediate slot readers.
+
 ## Lexical access
 
 Symbol compilation composes two propagators:

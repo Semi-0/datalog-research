@@ -4,6 +4,7 @@
             [propagators.compiler-2.model.env.index :as index]
             [propagators.ids :as ids]
             [propagators.install :as i]
+            [propagators.network :as net]
             [propagators.network-builder :as nb]
             [propagators.network-patch :as patch]
             [propagators.propagator :as prop]))
@@ -38,59 +39,47 @@
       (if (value/unusable? depth) value/nothing (inc depth))))
    depth-id out-id))
 
+(defn- frame [parent env-id local-names]
+  (let [key (if parent [:compiler-2 :sub-env parent env-id] [:compiler-2 :root-env env-id])
+        scope (binding/stable-node-id key :scope)
+        chain (binding/stable-node-id key (if parent :child-chain :chain))
+        depth (binding/stable-node-id key (if parent :child-depth :depth))
+        names (binding/stable-node-id key :local-bindings)
+        label [(if parent :env/child :env/root) env-id]]
+    (fn [network]
+      (let [ctx (-> (i/context (nb/ensure-cell network env-id) key)
+                    (i/slot binding/env-scope-key scope env-id)
+                    (i/slot binding/env-local-bindings-key names env-id)
+                    (i/slot binding/env-scope-chain-key chain env-id)
+                    (i/slot binding/env-depth-key depth env-id)
+                    (i/tell scope label)
+                    (i/tell names (set local-names)))
+            [props installed]
+            (commit
+             (if parent
+               ;; Share live cells only. Late or external frames still need slot readers.
+               (let [{:scope/keys [chain-id depth-id]}
+                     (get-in (net/network-dict-entry network index/lexical-topology-key)
+                             [:frames parent])
+                     direct? (and chain-id depth-id)
+                     pc (if direct? chain-id (binding/stable-node-id key :parent-chain))
+                     pd (if direct? depth-id (binding/stable-node-id key :parent-depth))]
+                 (-> ctx
+                     (i/slot binding/env-parent-key parent env-id)
+                     (cond-> (not direct?) (i/slot binding/env-scope-chain-key pc parent)
+                             (not direct?) (i/slot binding/env-depth-key pd parent))
+                     (i/install :chain-extend p:extend-chain pc scope chain)
+                     (i/install :depth-inc p:inc-depth pd depth)))
+               (-> ctx (i/tell chain [label]) (i/tell depth 0))))]
+        [props (index/declare-frame-addresses installed env-id scope chain parent depth)]))))
+
 (defn p:scope-frame
-  ([parent-id child-id]
-   (p:scope-frame parent-id child-id #{}))
-  ([parent-id child-id local-names]
-   (let [key [:compiler-2 :sub-env parent-id child-id]
-         scope-id (binding/stable-node-id key :scope)
-         parent-chain-id (binding/stable-node-id key :parent-chain)
-         child-chain-id (binding/stable-node-id key :child-chain)
-         parent-depth-id (binding/stable-node-id key :parent-depth)
-         child-depth-id (binding/stable-node-id key :child-depth)
-         local-names-id (binding/stable-node-id key :local-bindings)]
-     (fn [network]
-       (let [[props installed]
-             (-> (i/context network key)
-                 (i/slot binding/env-parent-key parent-id child-id)
-                 (i/slot binding/env-scope-key scope-id child-id)
-                 (i/slot binding/env-local-bindings-key local-names-id child-id)
-                 (i/slot binding/env-scope-chain-key parent-chain-id parent-id)
-                 (i/install :chain-extend p:extend-chain
-                            parent-chain-id scope-id child-chain-id)
-                 (i/slot binding/env-scope-chain-key child-chain-id child-id)
-                 (i/slot binding/env-depth-key parent-depth-id parent-id)
-                 (i/install :depth-inc p:inc-depth parent-depth-id child-depth-id)
-                 (i/slot binding/env-depth-key child-depth-id child-id)
-                 (i/tell scope-id [:env/child child-id])
-                 (i/tell local-names-id (set local-names))
-                 commit)]
-         [props (index/declare-frame-addresses installed child-id scope-id
-                                                child-chain-id parent-id)])))))
+  ([parent child] (frame parent child #{}))
+  ([parent child local-names] (frame parent child local-names)))
 
 (defn p:root-frame
-  ([env-id] (p:root-frame env-id #{}))
-  ([env-id local-names]
-   (let [key [:compiler-2 :root-env env-id]
-         scope-id (binding/stable-node-id key :scope)
-         chain-id (binding/stable-node-id key :chain)
-         depth-id (binding/stable-node-id key :depth)
-         local-names-id (binding/stable-node-id key :local-bindings)
-         root-scope [:env/root env-id]]
-     (fn [network]
-       (let [[props installed]
-             (-> (i/context (nb/ensure-cell network env-id) key)
-                 (i/slot binding/env-scope-key scope-id env-id)
-                 (i/slot binding/env-scope-chain-key chain-id env-id)
-                 (i/slot binding/env-depth-key depth-id env-id)
-                 (i/slot binding/env-local-bindings-key local-names-id env-id)
-                 (i/tell scope-id root-scope)
-                 (i/tell chain-id [root-scope])
-                 (i/tell depth-id 0)
-                 (i/tell local-names-id (set local-names))
-                 commit)]
-         [props (index/declare-frame-addresses installed env-id scope-id
-                                                chain-id)])))))
+  ([env-id] (frame nil env-id #{}))
+  ([env-id local-names] (frame nil env-id local-names)))
 
 (defn p:declare-canonical-local [sym env-id binding-id]
   (let [key [:compiler-2 :canonical-local env-id sym binding-id]
