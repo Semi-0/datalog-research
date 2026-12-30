@@ -20,6 +20,7 @@
     propagators.combinator-test
     propagators.compile-2-test
     propagators.compiler-2-application-runtime-test
+    propagators.compiler-2-live-environment-test
     propagators.compiler-2.immutable-session-test
     propagators.compiler-2.async-operator-builder-test
     propagators.compiler-2-call-graph-test

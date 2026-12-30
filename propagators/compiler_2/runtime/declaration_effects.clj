@@ -1,6 +1,6 @@
 (ns propagators.compiler-2.runtime.declaration-effects
   "Immutable effect recording at compiler declaration boundaries."
-  (:require [propagators.compiler-2.model.env :as env]
+  (:require [propagators.compiler-2.model.env.index :as env]
             [propagators.cells.cell :as cell]
             [propagators.cells.value :as value]
             [propagators.core :as core]
@@ -19,8 +19,8 @@
 (defn begin [network]
   (let [base (discard network)]
     (net/assoc-net-dict-entry base buffer-key
-      {:base base :effects [] :messages [] :message-positions {} :cells #{} :cell-names {} :props #{} :names {} :values {}
-       :entries {} :frames {}})))
+                              {:base base :effects [] :messages [] :message-positions {} :cells #{} :cell-names {} :props #{} :names {} :values {}
+                               :entries {} :frames {}})))
 
 (defn result [network]
   (if-let [buffer (net/network-dict-entry network buffer-key)]
@@ -34,7 +34,7 @@
   (if-let [{:keys [base cells cell-names props names]} (net/network-dict-entry network buffer-key)]
     (let [{:keys [op id scope name]} effect
           previous-name (get-in names [scope name]
-                          (get-in (net/network-dict-entry base gur/name-bindings-key) [scope name]))
+                                (get-in (net/network-dict-entry base gur/name-bindings-key) [scope name]))
           known? (case op
                    :network/declare-cell
                    (and (or (contains? cells id) (contains? (net/net-env base) id))
@@ -49,18 +49,18 @@
       (if known?
         network
         (update-buffer network
-          (fn [buffer]
-            (let [emitted (update buffer :effects conj effect)]
-              (case op
-                :network/declare-cell
-                (let [declared (update emitted :cells conj id)]
-                  (if (contains? effect :name)
-                    (assoc-in declared [:cell-names id] name)
-                    declared))
-                 :network/declare-propagator (update emitted :props conj id)
-                 :network/declare-observer emitted
-                :network/bind-name (assoc-in emitted [:names scope name] id)
-                :network/extend-propagator-outputs emitted))))))
+                       (fn [buffer]
+                         (let [emitted (update buffer :effects conj effect)]
+                           (case op
+                             :network/declare-cell
+                             (let [declared (update emitted :cells conj id)]
+                               (if (contains? effect :name)
+                                 (assoc-in declared [:cell-names id] name)
+                                 declared))
+                             :network/declare-propagator (update emitted :props conj id)
+                             :network/declare-observer emitted
+                             :network/bind-name (assoc-in emitted [:names scope name] id)
+                             :network/extend-propagator-outputs emitted))))))
     network))
 
 (defn emit-message [network msg]
@@ -72,14 +72,14 @@
       (if (or (value/nothing? candidate) (= previous candidate))
         network
         (update-buffer network
-          (fn [buffer]
-            (let [position (get (:message-positions buffer) id)
-                  recorded (if (some? position)
-                             (assoc-in buffer [:messages position] msg)
-                             (-> buffer
-                                 (assoc-in [:message-positions id] (count (:messages buffer)))
-                                 (update :messages conj msg)))]
-              (assoc-in recorded [:values id] candidate))))))
+                       (fn [buffer]
+                         (let [position (get (:message-positions buffer) id)
+                               recorded (if (some? position)
+                                          (assoc-in buffer [:messages position] msg)
+                                          (-> buffer
+                                              (assoc-in [:message-positions id] (count (:messages buffer)))
+                                              (update :messages conj msg)))]
+                           (assoc-in recorded [:values id] candidate))))))
     network))
 
 (defn register-cell [network id]
@@ -97,7 +97,7 @@
 
 (defn register-frame [network id]
   (if-let [frame (when (net/network-dict-entry network buffer-key)
-                  (get-in (net/network-dict-entry network env/lexical-topology-key) [:frames id]))]
+                   (get-in (net/network-dict-entry network env/lexical-topology-key) [:frames id]))]
     (if (identical? frame (get-in (net/network-dict-entry network buffer-key) [:frames id]))
       network
       (let [view (net/assoc-net-dict-entry network env/lexical-topology-key {:frames {id frame}})]
@@ -108,18 +108,18 @@
 (defn register-props [network prop-ids]
   (if (net/network-dict-entry network buffer-key)
     (reduce
-      (fn [current id]
-        (let [entry (get (net/net-env current) id)
-              node (get (net/net-graph current) id)]
-          (if (and (prop/prop? entry) node)
-            (let [boundary (distinct (concat (:inputs node) (:outputs node)))
-                  prepared (reduce register-cell current boundary)
-                  framed (reduce register-frame prepared boundary)]
-              (emit-effect framed
-                (gur/declare-prop id (prop/prop-name entry)
-                                  (vec (:inputs node)) (vec (:outputs node)) (prop/prop-f entry))))
-            (throw (ex-info "Registered compiler propagator has no declaration" {:id id})))))
-      network (distinct prop-ids))
+     (fn [current id]
+       (let [entry (get (net/net-env current) id)
+             node (get (net/net-graph current) id)]
+         (if (and (prop/prop? entry) node)
+           (let [boundary (distinct (concat (:inputs node) (:outputs node)))
+                 prepared (reduce register-cell current boundary)
+                 framed (reduce register-frame prepared boundary)]
+             (emit-effect framed
+                          (gur/declare-prop id (prop/prop-name entry)
+                                            (vec (:inputs node)) (vec (:outputs node)) (prop/prop-f entry))))
+           (throw (ex-info "Registered compiler propagator has no declaration" {:id id})))))
+     network (distinct prop-ids))
     network))
 
 (defn ensure-cell

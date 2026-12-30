@@ -459,7 +459,8 @@
         {:keys [parameters input-ids outputs]}
         (closure-call closure-info argument-ids result-id)
         frame-id (lexical-frame-id application-id)
-        base (nb/begin (:network gur-context))
+        base (net/update-net-dict-entry (nb/begin (:network gur-context)) nb/buffer-key
+                                        assoc :defer-lexical-slots? true)
         compiled
         (-> (frame-topology base application-id lexical-env-id frame-id
                             parameters input-ids outputs result-id input-mode)

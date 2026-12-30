@@ -728,29 +728,18 @@ look correct locally while losing semantic identity or provenance.
 
 ## Lexical Environments
 
-Environments are explicit lexical frames. A frame has metadata slots:
+Each lexical frame has a stable cell ID. Locate its compound owner with
+`(env/owner network frame-id)`. A nested application can share its captured
+frame’s owner. Qualified keys keep the two frames distinct.
 
-```clojure
-:env/parent
-:env/scope
-:env/scope-chain
-:env/depth
+```text
+[frame-id :env/frame]  →  {:parent-id captured-frame :locals #{x}}
+[frame-id 'x]          →  {:binding/type :cell :binding/id x-cell}
 ```
 
-Each symbol slot stores a binding slot, not a scoped value:
-
-```clojure
-x -> {:value {:binding/type :cell, :binding/id x-cell}}
-```
-
-The env answers "which cell does this name designate?" The pointed-to cell
-answers "what is its current value and provenance?" Refinement happens in the
-cell, not by replacing the env slot.
-
-Lexical access resolves a binding through frame slots and reads its cell.
-Host extensions can read the strongest value directly. Apply the relevant
-dependency or truth-maintenance projection when a plain payload is needed.
-Store derivation provenance in the value's explicit layers.
+The addressed cell carries the value and derivation provenance. Follow
+`:parent-id` to inspect ancestry. See the [environment API](compiler-2-environment-api.md)
+for reflective reads and writes.
 
 ### Propagator Lexical Mindset
 
@@ -770,16 +759,9 @@ For lexical scope, the guard is "this frame binds `x`", not "this frame's `x`
 cell currently has a value." Binding presence is structural and monotonic;
 value availability is not.
 
-The current experiment records that structural guard in each frame's
-`:env/local-bindings` slot. `p:sub-env` creates an empty local declaration set,
-and `p:bind-local` creates a same-scope binding frame whose local declaration
-set contains the bound symbol. `p:lexical-access` reads this metadata through
-slot accessors:
-
-- if the frame declares the symbol, install only the local binding path;
-- if the frame metadata is known and does not declare the symbol, recurse to
-  `:env/parent`;
-- if the metadata is unknown, emit nothing.
+The frame entry holds the initial set of local names. The local-first reader
+waits for metadata, reads the qualified descriptor when the name is local,
+and follows the captured parent when it is absent.
 
 This keeps late binding payloads and late closure values possible: the binding
 frame can exist before the cell it points at has refined. It does not solve

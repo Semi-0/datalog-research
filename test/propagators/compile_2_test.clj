@@ -410,9 +410,9 @@
            []
            [(message storage-id
                      (tms/premise-update tms/reducer-id
-                                          premise
-                                          epoch
-                                          active))])))}))
+                                         premise
+                                         epoch
+                                         active))])))}))
 
 (defn- tms-premise-epoch-operator
   [active?]
@@ -432,8 +432,8 @@
            [(message storage-id
                      (tms/premise-update tms/reducer-id
                                          premise
-                                          epoch
-                                          active?))])))}))
+                                         epoch
+                                         active?))])))}))
 
 (defn- tms-insert-pair-messages
   [network storage-id value-id premise-id]
@@ -593,146 +593,146 @@
 ;; Deferred compiler-2 behavior-history arithmetic integration.
 ;; See propagators/doc/compiler-2-progress-and-priorities.md.
 #_(deftest compiler-2-main-can-define-behavior-producing-network
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [a b out] (define make-point (network [t v out] (-> (behavior-point t v out) out) (list out))) (make-point 6 2 a) (make-point 6 7 b) (<-> (be:+ a b) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 9 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 6 :value 9}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [a b out] (define make-point (network [t v out] (-> (behavior-point t v out) out) (list out))) (make-point 6 2 a) (make-point 6 7 b) (<-> (be:+ a b) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 9 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 6 :value 9}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
 
 #_(deftest compiler-2-main-can-build-behavior-with-compiler-closure-reducer
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events out] (define retain-event (network [acc update out] (-> (behavior-add-event acc update out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior events retain-event (behavior-empty-state) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 3 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 6 :value 2}
-            {:at 8 :value 3}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-merge-can-use-low-level-operators
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events out] (define retain-event-low (network [acc update out] (-> (let-cell [known tick value next] (behavior-state-events acc known) (behavior-update-tick update tick) (behavior-update-value update value) (behavior-assoc-event known tick value next) (behavior-state-from-events next out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior events retain-event-low (behavior-empty-state) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 3 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 6 :value 2}
-            {:at 8 :value 3}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-cell-can-use-slot-based-merge-closure
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events retained out] (define retain-latest-slot (network [acc next out] (-> (let-cell [events* slot value next-events full] (behavior-state-events acc events*) (p:slot :slot slot next) (p:slot :value value next) (behavior-assoc-event events* slot value next-events) (behavior-state-from-events next-events full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-cell events (behavior-empty-state) retain-latest-slot retained) (<-> (be:+ retained retained) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 6 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 8 :value 6}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-closure-reducer-can-retain-latest-in-chain
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events retained out] (define retain-latest (network [acc update out] (-> (let-cell [full] (behavior-add-event acc update full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior events retain-latest (behavior-empty-state) retained) (<-> (be:+ retained retained) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 10 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 10 :value 10}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-closure-reducer-can-retain-window-in-chain
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events retained out] (define retain-window (network [acc update out] (-> (let-cell [full] (behavior-add-event acc update full) (behavior-retain-last full 2 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior events retain-window (behavior-empty-state) retained) (<-> (be:+ retained retained) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 10 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 8 :value 6}
-            {:at 10 :value 10}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-cell-can-retain-window-in-chain
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events retained out] (define retain-window (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 2 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-window retained) (<-> (be:+ retained retained) out) out)"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 10 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 8 :value 6}
-            {:at 10 :value 10}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
-
-#_(deftest compiler-2-behavior-syntax-latest-and-last-are-behaviors
-  (let [source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (be:behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
-        compiled (main/compile-source-with-tms
-                  (format source "(<-> (be:+ (latest retained) (latest retained)) out)")
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 10 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 10 :value 10}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))
     (let [compiled (main/compile-source-with-tms
-                    (format source "(last retained 1 out)")
+                    "(let-cell [events out] (define retain-event (network [acc update out] (-> (behavior-add-event acc update out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior events retain-event (behavior-empty-state) out) out)"
                     {:net net/empty-net})
           n (run-compiled compiled)]
       (is (= 3 (behavior-current-value n (:cell compiled))))
-      (is (= [{:at 8 :value 3}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))))
+      (is (= [{:at 6 :value 2}
+              {:at 8 :value 3}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
 
-#_(deftest compiler-2-behavior-prefixed-projections-are-behaviors
-  (let [source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
-        compile-projection (fn [body]
-                             (let [compiled (main/compile-source-with-tms
-                                             (format source body)
-                                             {:net net/empty-net})]
-                               [compiled (run-compiled compiled)]))]
-    (let [[compiled n] (compile-projection
-                        "(<-> (be:+ (be:latest retained) (be:latest retained)) out)")]
+#_(deftest compiler-2-behavior-merge-can-use-low-level-operators
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events out] (define retain-event-low (network [acc update out] (-> (let-cell [known tick value next] (behavior-state-events acc known) (behavior-update-tick update tick) (behavior-update-value update value) (behavior-assoc-event known tick value next) (behavior-state-from-events next out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior events retain-event-low (behavior-empty-state) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 3 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 6 :value 2}
+              {:at 8 :value 3}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
+
+#_(deftest compiler-2-behavior-cell-can-use-slot-based-merge-closure
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events retained out] (define retain-latest-slot (network [acc next out] (-> (let-cell [events* slot value next-events full] (behavior-state-events acc events*) (p:slot :slot slot next) (p:slot :value value next) (behavior-assoc-event events* slot value next-events) (behavior-state-from-events next-events full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-cell events (behavior-empty-state) retain-latest-slot retained) (<-> (be:+ retained retained) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 6 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 8 :value 6}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
+
+#_(deftest compiler-2-behavior-closure-reducer-can-retain-latest-in-chain
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events retained out] (define retain-latest (network [acc update out] (-> (let-cell [full] (behavior-add-event acc update full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior events retain-latest (behavior-empty-state) retained) (<-> (be:+ retained retained) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
       (is (= 10 (behavior-current-value n (:cell compiled))))
       (is (= [{:at 10 :value 10}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))
-    (let [[compiled n] (compile-projection "(be:last retained 1 out)")]
-      (is (= 3 (behavior-current-value n (:cell compiled))))
-      (is (= [{:at 8 :value 3}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))
-    (let [[compiled n] (compile-projection "(be:history retained 1 3 out)")]
-      (is (= 5 (behavior-current-value n (:cell compiled))))
-      (is (= [{:at 8 :value 3}
-              {:at 10 :value 5}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))))
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
+
+#_(deftest compiler-2-behavior-closure-reducer-can-retain-window-in-chain
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events retained out] (define retain-window (network [acc update out] (-> (let-cell [full] (behavior-add-event acc update full) (behavior-retain-last full 2 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior events retain-window (behavior-empty-state) retained) (<-> (be:+ retained retained) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 10 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 8 :value 6}
+              {:at 10 :value 10}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
+
+#_(deftest compiler-2-behavior-cell-can-retain-window-in-chain
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events retained out] (define retain-window (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 2 out)) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-window retained) (<-> (be:+ retained retained) out) out)"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 10 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 8 :value 6}
+              {:at 10 :value 10}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
+
+#_(deftest compiler-2-behavior-syntax-latest-and-last-are-behaviors
+    (let [source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (be:behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
+          compiled (main/compile-source-with-tms
+                    (format source "(<-> (be:+ (latest retained) (latest retained)) out)")
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 10 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 10 :value 10}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))
+      (let [compiled (main/compile-source-with-tms
+                      (format source "(last retained 1 out)")
+                      {:net net/empty-net})
+            n (run-compiled compiled)]
+        (is (= 3 (behavior-current-value n (:cell compiled))))
+        (is (= [{:at 8 :value 3}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))))
+
+#_(deftest compiler-2-behavior-prefixed-projections-are-behaviors
+    (let [source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
+          compile-projection (fn [body]
+                               (let [compiled (main/compile-source-with-tms
+                                               (format source body)
+                                               {:net net/empty-net})]
+                                 [compiled (run-compiled compiled)]))]
+      (let [[compiled n] (compile-projection
+                          "(<-> (be:+ (be:latest retained) (be:latest retained)) out)")]
+        (is (= 10 (behavior-current-value n (:cell compiled))))
+        (is (= [{:at 10 :value 10}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))
+      (let [[compiled n] (compile-projection "(be:last retained 1 out)")]
+        (is (= 3 (behavior-current-value n (:cell compiled))))
+        (is (= [{:at 8 :value 3}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))
+      (let [[compiled n] (compile-projection "(be:history retained 1 3 out)")]
+        (is (= 5 (behavior-current-value n (:cell compiled))))
+        (is (= [{:at 8 :value 3}
+                {:at 10 :value 5}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))))
 
 #_(deftest compiler-2-behavior-prefixed-constructor-builds-behavior
-  (let [compiled (main/compile-source-with-tms
-                  "(let-cell [events retained] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 10 5 events) (be:behavior events retain-all (behavior-empty-state) retained) (be:latest retained))"
-                  {:net net/empty-net})
-        n (run-compiled compiled)]
-    (is (= 5 (behavior-current-value n (:cell compiled))))
-    (is (= [{:at 10 :value 5}]
-           (behavior-records (net/network-cell-content n (:cell compiled)))))))
+    (let [compiled (main/compile-source-with-tms
+                    "(let-cell [events retained] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 10 5 events) (be:behavior events retain-all (behavior-empty-state) retained) (be:latest retained))"
+                    {:net net/empty-net})
+          n (run-compiled compiled)]
+      (is (= 5 (behavior-current-value n (:cell compiled))))
+      (is (= [{:at 10 :value 5}]
+             (behavior-records (net/network-cell-content n (:cell compiled)))))))
 
 #_(deftest compiler-2-behavior-syntax-history-slices-return-behaviors
-  (let [base-source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
-        compile-slice (fn [body]
-                        (let [compiled (main/compile-source-with-tms
-                                        (format base-source body)
-                                        {:net net/empty-net})]
-                          [compiled (run-compiled compiled)]))]
-    (let [[compiled n] (compile-slice "(history retained 0 2 out)")]
-      (is (= [{:at 6 :value 2}
-              {:at 8 :value 3}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))
-    (let [[compiled n] (compile-slice "(history-take retained 2 out)")]
-      (is (= [{:at 6 :value 2}
-              {:at 8 :value 3}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))
-    (let [[compiled n] (compile-slice "(history-drop retained 1 out)")]
-      (is (= [{:at 8 :value 3}
-              {:at 10 :value 5}]
-             (behavior-records (net/network-cell-content n (:cell compiled))))))
-    (let [[compiled n] (compile-slice "(history-split-at retained 2 out)")
-          split (net/network-cell-strongest n (:cell compiled))]
-      (is (= [{:at 6 :value 2}
-              {:at 8 :value 3}]
-             (behavior-records (obj/slot-value split :left))))
-      (is (= [{:at 10 :value 5}]
-             (behavior-records (obj/slot-value split :right)))))))
+    (let [base-source "(let-cell [events retained out] (define retain-all (network [acc next out] (-> (behavior-add-event acc next out) out) (list out))) (behavior-event 6 2 events) (behavior-event 8 3 events) (behavior-event 10 5 events) (behavior-cell events (behavior-empty-state) retain-all retained) %s out)"
+          compile-slice (fn [body]
+                          (let [compiled (main/compile-source-with-tms
+                                          (format base-source body)
+                                          {:net net/empty-net})]
+                            [compiled (run-compiled compiled)]))]
+      (let [[compiled n] (compile-slice "(history retained 0 2 out)")]
+        (is (= [{:at 6 :value 2}
+                {:at 8 :value 3}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))
+      (let [[compiled n] (compile-slice "(history-take retained 2 out)")]
+        (is (= [{:at 6 :value 2}
+                {:at 8 :value 3}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))
+      (let [[compiled n] (compile-slice "(history-drop retained 1 out)")]
+        (is (= [{:at 8 :value 3}
+                {:at 10 :value 5}]
+               (behavior-records (net/network-cell-content n (:cell compiled))))))
+      (let [[compiled n] (compile-slice "(history-split-at retained 2 out)")
+            split (net/network-cell-strongest n (:cell compiled))]
+        (is (= [{:at 6 :value 2}
+                {:at 8 :value 3}]
+               (behavior-records (obj/slot-value split :left))))
+        (is (= [{:at 10 :value 5}]
+               (behavior-records (obj/slot-value split :right)))))))
 
 (deftest compile-2-exposes-compound-cons-car-cdr
   (let [explicit (compile-source "(let-cell [pair head tail]
@@ -884,40 +884,40 @@
       (is (= #{:outer-source} (dependency/sources result))))))
 
 #_(deftest compile-2-behavior-env-merges-same-timestamp-values
-  (testing "compiled behavior arithmetic joins retained point histories"
-    (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-          right (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
-          [a-id n1] (behavior-cell net/empty-net left)
-          [b-id n2] (behavior-cell n1 right)
-          env (-> (h/default-bindings)
-                  (with-binding 'a (env/cell-binding a-id) 0)
-                  (with-binding 'b (env/cell-binding b-id) 0))
-          compiled (compile-source "(be:+ a b)" env {:net n2})
-          result-net (run-compiled compiled)
-          out-content (net/network-cell-content result-net (:cell compiled))]
-      (is (= 9 (behavior-current-value result-net (:cell compiled))))
-      (is (= [{:at 6 :value 9}]
-             (behavior-records out-content))))))
+    (testing "compiled behavior arithmetic joins retained point histories"
+      (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+            right (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
+            [a-id n1] (behavior-cell net/empty-net left)
+            [b-id n2] (behavior-cell n1 right)
+            env (-> (h/default-bindings)
+                    (with-binding 'a (env/cell-binding a-id) 0)
+                    (with-binding 'b (env/cell-binding b-id) 0))
+            compiled (compile-source "(be:+ a b)" env {:net n2})
+            result-net (run-compiled compiled)
+            out-content (net/network-cell-content result-net (:cell compiled))]
+        (is (= 9 (behavior-current-value result-net (:cell compiled))))
+        (is (= [{:at 6 :value 9}]
+               (behavior-records out-content))))))
 
 #_(deftest compile-2-default-arithmetic-uses-behavior-current-values
-  (testing "plain arithmetic is current-value arithmetic, not history join"
-    (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-          right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
-          [a-id n1] (behavior-cell net/empty-net left)
-          [b-id n2] (behavior-cell n1 right)
-          env (-> (h/default-bindings)
-                  (with-binding 'a (env/cell-binding a-id) 0)
-                  (with-binding 'b (env/cell-binding b-id) 0))
-          compiled (compile-source "(+ a b)" env {:net n2})
-          result-net (run-compiled compiled)]
-      (is (= 9 (strongest result-net (:cell compiled))))
-      (is (not (behavior/behavior-value?
-                (net/network-cell-content result-net (:cell compiled))))))))
+    (testing "plain arithmetic is current-value arithmetic, not history join"
+      (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+            right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
+            [a-id n1] (behavior-cell net/empty-net left)
+            [b-id n2] (behavior-cell n1 right)
+            env (-> (h/default-bindings)
+                    (with-binding 'a (env/cell-binding a-id) 0)
+                    (with-binding 'b (env/cell-binding b-id) 0))
+            compiled (compile-source "(+ a b)" env {:net n2})
+            result-net (run-compiled compiled)]
+        (is (= 9 (strongest result-net (:cell compiled))))
+        (is (not (behavior/behavior-value?
+                  (net/network-cell-content result-net (:cell compiled))))))))
 
 (deftest compile-2-default-arithmetic-lifts-event-values
   (testing "plain arithmetic over event cells emits derived event facts"
     (let [[a-id n1] (source-cell net/empty-net
-                                (sample :a :slider-a 1 10))
+                                 (sample :a :slider-a 1 10))
           [b-id n2] (source-cell n1 (sample :b :slider-b 1 4))
           [c-id n3] (source-cell n2 (sample :c :slider-c 1 3))
           d-id (ids/new-node-id)
@@ -936,8 +936,8 @@
 (deftest compile-2-event-arithmetic-uses-newer-events-and-retractions
   (testing "newer source events dominate older inputs"
     (let [[a-id n1] (source-cell net/empty-net
-                                (sample :a :slider-a 1 10)
-                                (sample :a :slider-a 2 20))
+                                 (sample :a :slider-a 1 10)
+                                 (sample :a :slider-a 2 20))
           [b-id n2] (source-cell n1 (sample :b :slider-b 1 4))
           [c-id n3] (source-cell n2 (sample :c :slider-c 1 3))
           d-id (ids/new-node-id)
@@ -954,8 +954,8 @@
 
   (testing "source retractions clear derived output"
     (let [[a-id n1] (source-cell net/empty-net
-                                (sample :a :slider-a 1 10)
-                                (withdraw :a :slider-a 2))
+                                 (sample :a :slider-a 1 10)
+                                 (withdraw :a :slider-a 2))
           [b-id n2] (source-cell n1 (sample :b :slider-b 1 4))
           [c-id n3] (source-cell n2 (sample :c :slider-c 1 3))
           d-id (ids/new-node-id)
@@ -980,18 +980,18 @@
   [n epoch values]
   (reduce (fn [network [input-id cell-id value]]
             (run-source-update network
-                              cell-id
-                              (sample input-id
-                                                  :panel
-                                                  epoch
-                                                  value)))
+                               cell-id
+                               (sample input-id
+                                       :panel
+                                       epoch
+                                       value)))
           n
           values))
 
 (deftest compile-2-event-reactivity-propagates-through-long-arithmetic-chain
   (let [chain-length 50
         [x-id n1] (source-cell net/empty-net
-                              (sample :x :panel 1 0))
+                               (sample :x :panel 1 0))
         out-id (ids/new-node-id)
         env (-> (selected-default-env '+ '->)
                 (with-binding 'x (env/cell-binding x-id) 0)
@@ -1002,15 +1002,15 @@
                                  {:net (nb/install-cell n1 out-id)})
         initial-net (run-compiled compiled)
         updated-net (run-source-update initial-net
-                                      x-id
-                                      (sample :x :panel 2 10))]
+                                       x-id
+                                       (sample :x :panel 2 10))]
     (is (= [chain-length] (source-active-value-list initial-net out-id)))
     (is (= [(+ 10 chain-length)]
            (source-active-value-list updated-net out-id)))))
 
 (deftest compile-2-event-reactivity-propagates-through-complex-arithmetic-dag
   (let [[a-id n1] (source-cell net/empty-net
-                              (sample :a :panel 1 2))
+                               (sample :a :panel 1 2))
         [b-id n2] (source-cell n1 (sample :b :panel 1 3))
         [c-id n3] (source-cell n2 (sample :c :panel 1 11))
         [d-id n4] (source-cell n3 (sample :d :panel 1 5))
@@ -1039,7 +1039,7 @@
 
 (deftest compile-2-event-reactivity-propagates-through-switch
   (let [[x-id n1] (source-cell net/empty-net
-                              (sample :x :panel 1 5))
+                               (sample :x :panel 1 5))
         out-id (ids/new-node-id)
         env (-> (selected-default-env '+ 'switch)
                 (with-binding 'x (env/cell-binding x-id) 0)
@@ -1049,19 +1049,19 @@
                                  {:net (nb/install-cell n1 out-id)})
         initial-net (run-compiled compiled)
         updated-net (run-source-update initial-net
-                                      x-id
-                                      (sample :x :panel 2 8))]
+                                       x-id
+                                       (sample :x :panel 2 8))]
     (is (= [6] (source-active-value-list initial-net out-id)))
     (is (= [9] (source-active-value-list updated-net out-id)))))
 
 (deftest compile-2-event-reactivity-uses-event-valued-switch-condition
   (let [[x-id n1] (source-cell net/empty-net
-                              (sample :x :panel 1 5))
+                               (sample :x :panel 1 5))
         [enabled-id n2] (source-cell n1
-                                    (sample :enabled
-                                                        :panel
-                                                        1
-                                                        false))
+                                     (sample :enabled
+                                             :panel
+                                             1
+                                             false))
         out-id (ids/new-node-id)
         env (-> (selected-default-env '+ 'switch)
                 (with-binding 'x (env/cell-binding x-id) 0)
@@ -1072,11 +1072,11 @@
                                  {:net (nb/install-cell n2 out-id)})
         initially-disabled-net (run-compiled compiled)
         enabled-net (run-source-update initially-disabled-net
-                                      enabled-id
-                                      (sample :enabled
-                                                          :panel
-                                                          2
-                                                          true))
+                                       enabled-id
+                                       (sample :enabled
+                                               :panel
+                                               2
+                                               true))
         coherent-net (run-source-update enabled-net x-id (sample :x :panel 2 5))]
     (is (= [] (source-active-value-list initially-disabled-net out-id)))
     (is (= [] (source-active-value-list enabled-net out-id)))
@@ -1085,7 +1085,7 @@
 (deftest compile-2-event-reactivity-propagates-through-bi-sync-chain
   (testing "events flow from the left side through a <-> chain"
     (let [[a-id n1] (source-cell net/empty-net
-                                (sample :a :panel 1 5))
+                                 (sample :a :panel 1 5))
           b-id (ids/new-node-id)
           c-id (ids/new-node-id)
           env (-> (selected-default-env '<->)
@@ -1099,8 +1099,8 @@
                                              (nb/install-cell c-id))})
           initial-net (run-compiled compiled)
           updated-net (run-source-update initial-net
-                                        a-id
-                                        (sample :a :panel 2 8))]
+                                         a-id
+                                         (sample :a :panel 2 8))]
       (is (= [5] (source-active-value-list initial-net c-id)))
       (is (= [8] (source-active-value-list updated-net c-id)))))
 
@@ -1108,7 +1108,7 @@
     (let [a-id (ids/new-node-id)
           b-id (ids/new-node-id)
           [c-id n1] (source-cell net/empty-net
-                                (sample :c :panel 1 12))
+                                 (sample :c :panel 1 12))
           env (-> (selected-default-env '<->)
                   (with-binding 'a (env/cell-binding a-id) 0)
                   (with-binding 'b (env/cell-binding b-id) 0)
@@ -1122,60 +1122,60 @@
       (is (= [12] (source-active-value-list result-net a-id))))))
 
 #_(deftest compile-2-behavior-env-does-not-imply-point-continuation
-  (testing "compiled behavior arithmetic does not join different point timestamps"
-    (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-          right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
-          [a-id n1] (behavior-cell net/empty-net left)
-          [b-id n2] (behavior-cell n1 right)
-          env (-> (h/default-bindings)
-                  (with-binding 'a (env/cell-binding a-id) 0)
-                  (with-binding 'b (env/cell-binding b-id) 0))
-          compiled (compile-source "(be:+ a b)" env {:net n2})
-          result-net (run-compiled compiled)]
-      (is (= value/nothing
-             (strongest result-net (:cell compiled)))))))
+    (testing "compiled behavior arithmetic does not join different point timestamps"
+      (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+            right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
+            [a-id n1] (behavior-cell net/empty-net left)
+            [b-id n2] (behavior-cell n1 right)
+            env (-> (h/default-bindings)
+                    (with-binding 'a (env/cell-binding a-id) 0)
+                    (with-binding 'b (env/cell-binding b-id) 0))
+            compiled (compile-source "(be:+ a b)" env {:net n2})
+            result-net (run-compiled compiled)]
+        (is (= value/nothing
+               (strongest result-net (:cell compiled)))))))
 
 #_(deftest compile-2-behavior-env-synchronizes-interval-overlap
-  (testing "compiled behavior arithmetic emits only the common interval"
-    (let [left (behavior-view [(hist/interval-record 0 10 2)] #{[:a 0]})
-          right (behavior-view [(hist/interval-record 5 12 7)] #{[:b 5]})
-          [a-id n1] (behavior-cell net/empty-net left)
-          [b-id n2] (behavior-cell n1 right)
-          env (-> (h/default-bindings)
-                  (with-binding 'a (env/cell-binding a-id) 0)
-                  (with-binding 'b (env/cell-binding b-id) 0))
-          compiled (compile-source "(be:+ a b)" env {:net n2})
-          result-net (run-compiled compiled)
-          out-content (net/network-cell-content result-net (:cell compiled))]
-      (is (= 9 (behavior-current-value result-net (:cell compiled))))
-      (is (= [{:from 5 :to 10 :value 9}]
-             (behavior-records out-content))))))
+    (testing "compiled behavior arithmetic emits only the common interval"
+      (let [left (behavior-view [(hist/interval-record 0 10 2)] #{[:a 0]})
+            right (behavior-view [(hist/interval-record 5 12 7)] #{[:b 5]})
+            [a-id n1] (behavior-cell net/empty-net left)
+            [b-id n2] (behavior-cell n1 right)
+            env (-> (h/default-bindings)
+                    (with-binding 'a (env/cell-binding a-id) 0)
+                    (with-binding 'b (env/cell-binding b-id) 0))
+            compiled (compile-source "(be:+ a b)" env {:net n2})
+            result-net (run-compiled compiled)
+            out-content (net/network-cell-content result-net (:cell compiled))]
+        (is (= 9 (behavior-current-value result-net (:cell compiled))))
+        (is (= [{:from 5 :to 10 :value 9}]
+               (behavior-records out-content))))))
 
 #_(deftest compile-2-behavior-env-reacts-to-late-shared-timestamp
-  (testing "a compiled behavior application updates when inputs gain a new shared tick"
-    (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-          right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
-          left-6-8 (behavior-view [(hist/point-record 6 2)
-                                   (hist/point-record 8 3)]
-                                  #{[:a 6] [:a 8]})
-          right-6-8 (behavior-view [(hist/point-record 6 7)
-                                    (hist/point-record 8 10)]
-                                   #{[:b 6] [:b 8]})
-          [a-id n1] (behavior-cell net/empty-net left-6)
-          [b-id n2] (behavior-cell n1 right-6)
-          env (-> (h/default-bindings)
-                  (with-binding 'a (env/cell-binding a-id) 0)
-                  (with-binding 'b (env/cell-binding b-id) 0))
-          compiled (compile-source "(be:+ a b)" env {:net n2})
-          n3 (run-compiled compiled)
-          [_left-tasks n4] (seed-behavior-message n3 a-id left-6-8)
-          [right-tasks n5] (seed-behavior-message n4 b-id right-6-8)
-          result-net (nb/run-propagators n5 right-tasks)
-          out-content (net/network-cell-content result-net (:cell compiled))]
-      (is (= 13 (behavior-current-value result-net (:cell compiled))))
-      (is (= [{:at 6 :value 9}
-              {:at 8 :value 13}]
-             (behavior-records out-content))))))
+    (testing "a compiled behavior application updates when inputs gain a new shared tick"
+      (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+            right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
+            left-6-8 (behavior-view [(hist/point-record 6 2)
+                                     (hist/point-record 8 3)]
+                                    #{[:a 6] [:a 8]})
+            right-6-8 (behavior-view [(hist/point-record 6 7)
+                                      (hist/point-record 8 10)]
+                                     #{[:b 6] [:b 8]})
+            [a-id n1] (behavior-cell net/empty-net left-6)
+            [b-id n2] (behavior-cell n1 right-6)
+            env (-> (h/default-bindings)
+                    (with-binding 'a (env/cell-binding a-id) 0)
+                    (with-binding 'b (env/cell-binding b-id) 0))
+            compiled (compile-source "(be:+ a b)" env {:net n2})
+            n3 (run-compiled compiled)
+            [_left-tasks n4] (seed-behavior-message n3 a-id left-6-8)
+            [right-tasks n5] (seed-behavior-message n4 b-id right-6-8)
+            result-net (nb/run-propagators n5 right-tasks)
+            out-content (net/network-cell-content result-net (:cell compiled))]
+        (is (= 13 (behavior-current-value result-net (:cell compiled))))
+        (is (= [{:at 6 :value 9}
+                {:at 8 :value 13}]
+               (behavior-records out-content))))))
 
 (defn- propagator-inputs-writing-to
   [n out-id]
@@ -1393,9 +1393,9 @@
         topology (net/network-dict-entry (:net compiled)
                                          env/lexical-topology-key)
         [frame-id frame] (first (filter (fn [[_ frame]]
-                                         (some #{(:cell compiled)}
-                                               (get-in frame [:bindings 'x])))
-                                       (:frames topology)))
+                                          (some #{(:cell compiled)}
+                                                (get-in frame [:bindings 'x])))
+                                        (:frames topology)))
         binding-ids (get-in frame [:bindings 'x])
         binding-id (first binding-ids)
         result-net (run-compiled compiled)]
@@ -1694,8 +1694,8 @@
           result (strongest result-net (:cell compiled))
           sources (dependency/sources result)
           context-sources (filter #(and (map? %)
-                                         (= :compiler-2/application
-                                            (:dependency/type %)))
+                                        (= :compiler-2/application
+                                           (:dependency/type %)))
                                   sources)]
       (is (dependency/dependency-value? result))
       (is (= 15 (dependency/base-value result)))
@@ -1783,18 +1783,18 @@
                    (tms/premise-slot-key :switch/source 0)))))
 
 #_(deftest compiler-2-behavior-tms-env-supports-switch-and-forward-sync
-  (testing "explicit-output switch gates behavior content"
-    (let [compiled (main/compile-source-with-tms
-                    "(let-cell [events retained gated out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (switch retained true gated) (-> (be:+ gated gated) out) out)"
-                    {:net net/empty-net})
-          result-net (run-compiled compiled)]
-      (is (= 4 (behavior-current-value result-net (:cell compiled))))))
-  (testing "expression-style switch gates behavior content"
-    (let [compiled (main/compile-source-with-tms
-                    "(let-cell [events retained out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (define gated (switch retained true)) (-> (be:+ gated gated) out) out)"
-                    {:net net/empty-net})
-          result-net (run-compiled compiled)]
-      (is (= 4 (behavior-current-value result-net (:cell compiled)))))))
+    (testing "explicit-output switch gates behavior content"
+      (let [compiled (main/compile-source-with-tms
+                      "(let-cell [events retained gated out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (switch retained true gated) (-> (be:+ gated gated) out) out)"
+                      {:net net/empty-net})
+            result-net (run-compiled compiled)]
+        (is (= 4 (behavior-current-value result-net (:cell compiled))))))
+    (testing "expression-style switch gates behavior content"
+      (let [compiled (main/compile-source-with-tms
+                      "(let-cell [events retained out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (define gated (switch retained true)) (-> (be:+ gated gated) out) out)"
+                      {:net net/empty-net})
+            result-net (run-compiled compiled)]
+        (is (= 4 (behavior-current-value result-net (:cell compiled)))))))
 
 (deftest compile-2-propagator-emits-runnable-network-value
   (testing "source AST/env cells can produce a compiled network cell"
@@ -1803,7 +1803,7 @@
           compiled-id (ids/new-node-id)
           expr (parse "(+ x 1)")
           bindings (with-binding (h/default-bindings)
-                                 'x (env/cell-binding x-id) 0)
+                     'x (env/cell-binding x-id) 0)
           declared (live-env n1 bindings)
           env-id (:env declared)
           n2 (-> (:net declared)
@@ -1916,10 +1916,10 @@
         initial (nb/install-cell net/empty-net x-id 41 41)
         parent (live-env initial
                          (with-binding (h/default-bindings)
-                                       'x (env/cell-binding x-id) 0))
+                           'x (env/cell-binding x-id) 0))
         expr (execute-sub-env-ast (parse "x") (:env parent))
         outer (with-binding (h/default-bindings)
-                            'parent-env (env/cell-binding (:env parent)))
+                'parent-env (env/cell-binding (:env parent)))
         compiled (compile-expr expr outer {:net (:net parent)})
         result-net (run-compiled compiled)]
     (is (= 41 (strongest result-net (:cell compiled))))))
@@ -1929,11 +1929,11 @@
         initial (nb/install-cell net/empty-net x-id 41 41)
         parent (live-env initial
                          (with-binding (h/default-bindings)
-                                       'x (env/cell-binding x-id) 0))
+                           'x (env/cell-binding x-id) 0))
         outer-env (-> (h/default-bindings)
                       (with-binding 'x (env/cell-binding x-id) 0)
                       (with-binding 'parent-env
-                                    (env/cell-binding (:env parent))))
+                        (env/cell-binding (:env parent))))
         expr (execute-sub-env-ast
               (parse "(let-cell [gated out]
                         (switch x true gated)
@@ -1942,21 +1942,21 @@
               (:env parent)
               'x)
         compiled (compile-expr expr
-                                    outer-env
-                                    {:net (:net parent)})
+                               outer-env
+                               {:net (:net parent)})
         result-net (run-compiled compiled)]
     (is (= 41 (strongest result-net (:cell compiled))))))
 
 #_(deftest execute-sub-env-behavior-tms-env-supports-switch-and-forward-sync
-  (let [parent-env (h/tms-bindings)
-        expr (execute-sub-env-ast
-              (parse "(let-cell [events retained gated out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (switch retained true gated) (-> (be:+ gated gated) out) out)")
-              parent-env)
-        compiled (main/compile-expr-with-tms
-                  expr
-                  {:net net/empty-net})
-        result-net (run-compiled compiled)]
-    (is (= 4 (behavior-current-value result-net (:cell compiled))))))
+    (let [parent-env (h/tms-bindings)
+          expr (execute-sub-env-ast
+                (parse "(let-cell [events retained gated out] (define retain-latest (network [acc next out] (-> (let-cell [full] (behavior-add-event acc next full) (behavior-retain-last full 1 out)) out) (list out))) (behavior-event 6 2 events) (behavior-cell events (behavior-empty-state) retain-latest retained) (switch retained true gated) (-> (be:+ gated gated) out) out)")
+                parent-env)
+          compiled (main/compile-expr-with-tms
+                    expr
+                    {:net net/empty-net})
+          result-net (run-compiled compiled)]
+      (is (= 4 (behavior-current-value result-net (:cell compiled))))))
 
 (deftest execute-sub-env-uses-parent-env-reducer-storage
   (let [value-id (ids/new-node-id)
@@ -1969,7 +1969,7 @@
         outer-env (-> (h/default-bindings)
                       (with-binding 'v (env/cell-binding value-id) 0)
                       (with-binding 'parent-env
-                                    (env/cell-binding (:env parent))))
+                        (env/cell-binding (:env parent))))
         expr (execute-sub-env-ast (parse "(emit v store)") (:env parent) 'v)
         compiled (compile-expr expr outer-env
                                {:net (:net parent)})
@@ -2002,7 +2002,7 @@
         outer-env (-> (h/default-bindings)
                       (with-binding 'v (env/cell-binding input-id) 0)
                       (with-binding 'parent-env
-                                    (env/cell-binding (:env parent))))
+                        (env/cell-binding (:env parent))))
         expr (execute-sub-env-ast (parse "(emit v store)") (:env parent) 'v)
         compiled (compile-expr expr outer-env {:net (:net parent)})
         n6 (run-compiled compiled)
@@ -2022,16 +2022,16 @@
         premise-value :p-from-cell
         parent-env (-> (h/default-bindings)
                        (with-binding 'claim (tms-claim-operator :c1 :answer
-                                                            [(tms/support premise-value
-                                                                          :child
-                                                                          :derived)])
-                                 0)
+                                                                [(tms/support premise-value
+                                                                              :child
+                                                                              :derived)])
+                         0)
                        (with-binding 'premise-source
-                                 (tms-premise-source-operator 0)
-                                 0)
+                         (tms-premise-source-operator 0)
+                         0)
                        (with-binding 'premise-source-later
-                                 (tms-premise-source-operator 1)
-                                 0)
+                         (tms-premise-source-operator 1)
+                         0)
                        (with-binding 'premise-id (env/cell-binding premise-id) 0)
                        (with-binding 'value (env/cell-binding value-id) 0)
                        (with-binding 'active (env/cell-binding active-id) 0)
@@ -2039,11 +2039,11 @@
                        (with-binding 'tms (env/cell-binding tms-id) 0))
         outer-bindings (-> (h/default-bindings)
                            (with-binding 'premise-id
-                                         (env/cell-binding premise-id) 0)
+                             (env/cell-binding premise-id) 0)
                            (with-binding 'value (env/cell-binding value-id) 0)
                            (with-binding 'active (env/cell-binding active-id) 0)
                            (with-binding 'inactive
-                                         (env/cell-binding inactive-id) 0))
+                             (env/cell-binding inactive-id) 0))
         initial (-> net/empty-net
                     (nb/install-cell premise-id premise-value premise-value)
                     (nb/install-cell value-id :yes :yes)
@@ -2054,8 +2054,8 @@
                                      (reducer/strongest tms-cell)))
         parent (live-env initial parent-env)
         outer-env (with-binding outer-bindings
-                                'parent-env
-                                (env/cell-binding (:env parent)))
+                    'parent-env
+                    (env/cell-binding (:env parent)))
         expr (parse "(let-cell []
                        (premise-source premise-id active tms)
                        (premise-source-later premise-id inactive tms)
@@ -2097,16 +2097,16 @@
         premise-value :p-from-cell
         env (-> (h/default-bindings)
                 (with-binding 'believe-premise
-                          (tms-premise-epoch-operator true)
-                          0)
+                  (tms-premise-epoch-operator true)
+                  0)
                 (with-binding 'retract-premise
-                          (tms-premise-epoch-operator false)
-                          0)
+                  (tms-premise-epoch-operator false)
+                  0)
                 (with-binding 'claim (tms-claim-operator :c1 :answer
-                                                     [(tms/support premise-value
-                                                                   :compiler-2
-                                                                   :derived)])
-                          0)
+                                                         [(tms/support premise-value
+                                                                       :compiler-2
+                                                                       :derived)])
+                  0)
                 (with-binding 'premise-id (env/cell-binding premise-id) 0)
                 (with-binding 'believe-epoch (env/cell-binding believe-epoch-id) 0)
                 (with-binding 'retract-epoch (env/cell-binding retract-epoch-id) 0)
@@ -2148,9 +2148,9 @@
 
 (deftest compiler-2-tms-insert-uses-compiler-compound-pair
   (let [env (with-binding (h/default-bindings)
-                      'tms-insert
-                      (tms-insert-fact-operator)
-                      0)
+              'tms-insert
+              (tms-insert-fact-operator)
+              0)
         compiled (compile-source "(let-cell [] (define value :yes) (define premise :from-pair) (define tms (let-cell [port] port)) (define pair (cons value premise)) (tms-insert tms (car pair) (cdr pair)) tms)"
                                  env)
         n0 (run-compiled compiled)
@@ -2167,18 +2167,18 @@
 (deftest compiler-2-premise-output-conflicts-preserve-evidence
   (let [base-env (-> (selected-default-env)
                      (with-binding 'premise-out
-                               (tms-insert-fact-operator)
-                               0)
+                       (tms-insert-fact-operator)
+                       0)
                      (with-binding 'believe-premise
-                               (tms-premise-epoch-operator true)
-                               0)
+                       (tms-premise-epoch-operator true)
+                       0)
                      (with-binding 'retract-premise
-                               (tms-premise-epoch-operator false)
-                               0))
+                       (tms-premise-epoch-operator false)
+                       0))
         setup (compile-source
-                    "(let-cell [] (define p-one :definition/plus-one) (define p-ten :definition/plus-ten) (define one-believe 0) (define ten-believe 0) (define tms (let-cell [port] port)) (premise-out tms 6 p-one) (premise-out tms 15 p-ten) (believe-premise p-one one-believe tms) (believe-premise p-ten ten-believe tms) tms)"
-                    base-env
-                    {:net net/empty-net})
+               "(let-cell [] (define p-one :definition/plus-one) (define p-ten :definition/plus-ten) (define one-believe 0) (define ten-believe 0) (define tms (let-cell [port] port)) (premise-out tms 6 p-one) (premise-out tms 15 p-ten) (believe-premise p-one one-believe tms) (believe-premise p-ten ten-believe tms) tms)"
+               base-env
+               {:net net/empty-net})
         n0 (run-compiled setup)
         env0 (compiled-result-env setup)
         tms-id (env/resolve-binding-id n0 env0 'tms)
@@ -2208,19 +2208,19 @@
         p2 :premise/b
         env (-> (h/default-bindings)
                 (with-binding 'believe-premise
-                          (tms-premise-epoch-operator true)
-                          0)
+                  (tms-premise-epoch-operator true)
+                  0)
                 (with-binding 'retract-premise
-                          (tms-premise-epoch-operator false)
-                          0)
+                  (tms-premise-epoch-operator false)
+                  0)
                 (with-binding 'claim (tms-claim-operator :c1 :answer
-                                                     [(tms/support p1
-                                                                   :compiler-2
-                                                                   :source-a)
-                                                      (tms/support p2
-                                                                   :compiler-2
-                                                                   :source-b)])
-                          0)
+                                                         [(tms/support p1
+                                                                       :compiler-2
+                                                                       :source-a)
+                                                          (tms/support p2
+                                                                       :compiler-2
+                                                                       :source-b)])
+                  0)
                 (with-binding 'p1 (env/cell-binding p1-id) 0)
                 (with-binding 'p2 (env/cell-binding p2-id) 0)
                 (with-binding 'p1-believe (env/cell-binding p1-believe-id) 0)
@@ -2255,8 +2255,8 @@
         n0 (run-compiled compiled)
         view0 (reducer/reduced-result (strongest n0 tms-id))
         [p1-retract-tasks n1] (core/eval-cell p1-retract-id
-                                               (message p1-retract-id 1)
-                                               n0)
+                                              (message p1-retract-id 1)
+                                              n0)
         n2 (nb/run-propagators n1 p1-retract-tasks)
         view1 (reducer/reduced-result (strongest n2 tms-id))
         [p1-bring-tasks n3] (core/eval-cell p1-bring-id
@@ -2265,8 +2265,8 @@
         n4 (nb/run-propagators n3 p1-bring-tasks)
         view2 (reducer/reduced-result (strongest n4 tms-id))
         [p2-retract-tasks n5] (core/eval-cell p2-retract-id
-                                               (message p2-retract-id 3)
-                                               n4)
+                                              (message p2-retract-id 3)
+                                              n4)
         n6 (nb/run-propagators n5 p2-retract-tasks)
         view3 (reducer/reduced-result (strongest n6 tms-id))]
     (is (= :yes (tms/proposition-value view0 :answer)))
@@ -2308,17 +2308,17 @@
         pd :premise/d
         env (-> (h/default-bindings)
                 (with-binding 'believe-premise
-                          (tms-premise-epoch-operator true)
-                          0)
+                  (tms-premise-epoch-operator true)
+                  0)
                 (with-binding 'retract-premise
-                          (tms-premise-epoch-operator false)
-                          0)
+                  (tms-premise-epoch-operator false)
+                  0)
                 (with-binding 'claim (tms-claim-operator :chain :computed
-                                                     [(tms/support pa :chain :a)
-                                                      (tms/support pb :chain :b)
-                                                      (tms/support pc :chain :c)
-                                                      (tms/support pd :chain :d)])
-                          0)
+                                                         [(tms/support pa :chain :a)
+                                                          (tms/support pb :chain :b)
+                                                          (tms/support pc :chain :c)
+                                                          (tms/support pd :chain :d)])
+                  0)
                 (with-binding 'a (env/cell-binding a-id) 0)
                 (with-binding 'b (env/cell-binding b-id) 0)
                 (with-binding 'c (env/cell-binding c-id) 0)
@@ -2370,8 +2370,8 @@
         n0 (run-compiled compiled)
         view0 (reducer/reduced-result (strongest n0 tms-id))
         [retract-tasks n1] (core/eval-cell pa-retract-id
-                                            (message pa-retract-id 1)
-                                            n0)
+                                           (message pa-retract-id 1)
+                                           n0)
         n2 (nb/run-propagators n1 retract-tasks)
         view1 (reducer/reduced-result (strongest n2 tms-id))
         [bring-tasks n3] (core/eval-cell pa-bring-id
@@ -2400,25 +2400,25 @@
 (deftest compiler-2-tms-conflicting-claims-retract-and-switch
   (let [base-env (-> (selected-default-env)
                      (with-binding 'believe-premise
-                               (tms-premise-epoch-operator true)
-                               0)
+                       (tms-premise-epoch-operator true)
+                       0)
                      (with-binding 'retract-premise
-                               (tms-premise-epoch-operator false)
-                               0)
+                       (tms-premise-epoch-operator false)
+                       0)
                      (with-binding 'claim-left
-                               (tms-claim-operator :left
-                                                   :shared
-                                                   [(tms/support :premise/left
-                                                                 :claim
-                                                                 :left)])
-                               0)
+                       (tms-claim-operator :left
+                                           :shared
+                                           [(tms/support :premise/left
+                                                         :claim
+                                                         :left)])
+                       0)
                      (with-binding 'claim-right
-                               (tms-claim-operator :right
-                                                   :shared
-                                                   [(tms/support :premise/right
-                                                                 :claim
-                                                                 :right)])
-                               0))
+                       (tms-claim-operator :right
+                                           :shared
+                                           [(tms/support :premise/right
+                                                         :claim
+                                                         :right)])
+                       0))
         compile-step (fn [source env network]
                        (let [compiled (compile-source source env {:net network})]
                          [compiled (run-compiled compiled)]))
@@ -2456,11 +2456,11 @@
         a-id (id-of 'a)
         f-id (id-of 'f)
         [_a-retracted n1] (compile-step
-                          "(let-cell []
+                           "(let-cell []
                              (premise-retract pa 1 a)
                              f)"
-                          env0
-                          n0)]
+                           env0
+                           n0)]
     (is (= 8 (distributed-current-value n0 f-id)))
     (is (contains? (distributed-slot-keys n0 f-id)
                    (tms/premise-slot-key :premise/a 0)))
@@ -2510,67 +2510,67 @@
     (is (contains? (distributed-slot-keys network out-id) (tms/premise-slot-key :premise/definition 0)))))
 
 #_(deftest compiler-2-distributed-tms-composes-with-behavior-arithmetic
-  (let [left (behavior-view [(hist/point-record 6 2)] #{[:left 6]})
-        right (behavior-view [(hist/point-record 6 7)] #{[:right 6]})
-        [left-id n1] (behavior-cell net/empty-net left)
-        [right-id n2] (behavior-cell n1 right)
-        env (-> (h/tms-bindings)
-                (with-binding 'left-source (env/cell-binding left-id) 0)
-                (with-binding 'right-source (env/cell-binding right-id) 0))
-        compile-step (fn [source env network]
-                       (let [compiled (compile-source source env {:net network})]
-                         [compiled (run-compiled compiled)]))
-        [setup n0] (compile-step
-                    "(let-cell [a b out] (define p-left :premise/left) (define p-right :premise/right) (define p-left0 0) (define p-right0 0) (premise-content-input left-source p-left p-left0 a) (premise-content-input right-source p-right p-right0 b) (<-> (be:+ a b) out) out)"
-                    env
-                    n2)
-        env0 (compiled-result-env setup)
-        out-id (env/binding-id (binding-value env0 'out))
-        [left-retracted n3] (compile-step
-                             "(let-cell [] (define p-left1 1) (premise-retract p-left p-left1 a) out)"
-                             env0
-                             n0)
-        [left-brought n4] (compile-step
-                           "(let-cell [] (define p-left2 2) (premise-believe p-left p-left2 a) out)"
-                           (:env left-retracted)
-                           n3)]
-    (is (= 9 (distributed-behavior-current-value n0 out-id)))
-    (is (= [{:at 6 :value 9}]
-           (distributed-behavior-records n0 out-id)))
-    (is (value/nothing? (strongest n3 out-id)))
-    (is (contains? (distributed-slot-keys n3 out-id)
-                   (tms/premise-slot-key :premise/left 1)))
-    (is (= 9 (distributed-behavior-current-value n4 out-id)))
-    (is (contains? (distributed-slot-keys n4 out-id)
-                   (tms/premise-slot-key :premise/left 2)))))
+    (let [left (behavior-view [(hist/point-record 6 2)] #{[:left 6]})
+          right (behavior-view [(hist/point-record 6 7)] #{[:right 6]})
+          [left-id n1] (behavior-cell net/empty-net left)
+          [right-id n2] (behavior-cell n1 right)
+          env (-> (h/tms-bindings)
+                  (with-binding 'left-source (env/cell-binding left-id) 0)
+                  (with-binding 'right-source (env/cell-binding right-id) 0))
+          compile-step (fn [source env network]
+                         (let [compiled (compile-source source env {:net network})]
+                           [compiled (run-compiled compiled)]))
+          [setup n0] (compile-step
+                      "(let-cell [a b out] (define p-left :premise/left) (define p-right :premise/right) (define p-left0 0) (define p-right0 0) (premise-content-input left-source p-left p-left0 a) (premise-content-input right-source p-right p-right0 b) (<-> (be:+ a b) out) out)"
+                      env
+                      n2)
+          env0 (compiled-result-env setup)
+          out-id (env/binding-id (binding-value env0 'out))
+          [left-retracted n3] (compile-step
+                               "(let-cell [] (define p-left1 1) (premise-retract p-left p-left1 a) out)"
+                               env0
+                               n0)
+          [left-brought n4] (compile-step
+                             "(let-cell [] (define p-left2 2) (premise-believe p-left p-left2 a) out)"
+                             (:env left-retracted)
+                             n3)]
+      (is (= 9 (distributed-behavior-current-value n0 out-id)))
+      (is (= [{:at 6 :value 9}]
+             (distributed-behavior-records n0 out-id)))
+      (is (value/nothing? (strongest n3 out-id)))
+      (is (contains? (distributed-slot-keys n3 out-id)
+                     (tms/premise-slot-key :premise/left 1)))
+      (is (= 9 (distributed-behavior-current-value n4 out-id)))
+      (is (contains? (distributed-slot-keys n4 out-id)
+                     (tms/premise-slot-key :premise/left 2)))))
 
 #_(deftest execute-sub-env-reuses-behavior-arithmetic-point-join
-  (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-        right (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
-        [a-id n1] (behavior-cell net/empty-net left)
-        [b-id n2] (behavior-cell n1 right)
-        parent-env (-> (h/default-bindings)
-                       (with-binding 'a (env/cell-binding a-id) 0)
-                       (with-binding 'b (env/cell-binding b-id) 0))
-        outer-env (-> (h/default-bindings)
-                      (with-binding 'a (env/cell-binding a-id) 0)
-                      (with-binding 'b (env/cell-binding b-id) 0))
-        expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
-        compiled (compile-expr expr outer-env {:net n2})
-        result-net (run-compiled compiled)
-        out-content (net/network-cell-content result-net (:cell compiled))]
-    (is (= 9 (behavior-current-value result-net (:cell compiled))))
-    (is (= [{:at 6 :value 9}]
-           (behavior-records out-content)))))
+    (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+          right (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
+          [a-id n1] (behavior-cell net/empty-net left)
+          [b-id n2] (behavior-cell n1 right)
+          parent-env (-> (h/default-bindings)
+                         (with-binding 'a (env/cell-binding a-id) 0)
+                         (with-binding 'b (env/cell-binding b-id) 0))
+          outer-env (-> (h/default-bindings)
+                        (with-binding 'a (env/cell-binding a-id) 0)
+                        (with-binding 'b (env/cell-binding b-id) 0))
+          expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
+          compiled (compile-expr expr outer-env {:net n2})
+          result-net (run-compiled compiled)
+          out-content (net/network-cell-content result-net (:cell compiled))]
+      (is (= 9 (behavior-current-value result-net (:cell compiled))))
+      (is (= [{:at 6 :value 9}]
+             (behavior-records out-content)))))
 
 (deftest compiler-symbol-fast-path-exposes-the-canonical-cell
   (let [compiled (compile-source "(let-cell [x] x)")
         topology (net/network-dict-entry (:net compiled)
                                          env/lexical-topology-key)
         [frame-id frame] (first (filter (fn [[_ frame]]
-                                         (some #{(:cell compiled)}
-                                               (get-in frame [:bindings 'x])))
-                                       (:frames topology)))
+                                          (some #{(:cell compiled)}
+                                                (get-in frame [:bindings 'x])))
+                                        (:frames topology)))
         bound-id (first (get-in frame [:bindings 'x]))
         prop-names (->> (vals (net/net-env (:net compiled)))
                         (filter prop/prop?)
@@ -2581,8 +2581,8 @@
         settled (nb/run-propagators
                  with-value
                  (nb/neighbor-propagator-ids with-value bound-id))]
-    (is (ids/node-id? (:scope/source-id frame)))
-    (is (ids/node-id? (:scope/chain-id frame)))
+    (is (ids/node-id? (:source frame)))
+    (is (= (:env compiled) (:parent-id frame)))
     (is (ids/node-id? bound-id))
     (is (= bound-id (:cell compiled)))
     (is (= bound-id
@@ -2603,8 +2603,8 @@
                         (map prop/prop-name)
                         set)]
     (is (= 1 (count (get-in frame [:bindings '+]))))
-    (is (ids/node-id? (:scope/source-id frame)))
-    (is (ids/node-id? (:scope/chain-id frame)))
+    (is (ids/node-id? (:source frame)))
+    (is (nil? (:parent-id frame)))
     (is (not (contains? prop-names
                         [:compiler-2/lexical-projection :grouped])))
     (is (= 3 (strongest (run-compiled compiled) (:cell compiled))))))
@@ -2615,9 +2615,9 @@
         binding-answer-id (ids/new-node-id)
         value-answer-id (ids/new-node-id)
         lexical-env (with-binding (h/default-bindings)
-                              'x
-                              (env/cell-binding bound-id)
-                              0)
+                      'x
+                      (env/cell-binding bound-id)
+                      0)
         base (-> net/empty-net
                  (install-empty-cells [bound-id env-id binding-answer-id
                                        value-answer-id])
@@ -2639,77 +2639,77 @@
     (is (= 12 (net/network-cell-content settled value-answer-id)))))
 
 #_(deftest execute-sub-env-reuses-behavior-arithmetic-point-non-continuation
-  (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-        right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
-        [a-id n1] (behavior-cell net/empty-net left)
-        [b-id n2] (behavior-cell n1 right)
-        parent-env (-> (h/default-bindings)
-                       (with-binding 'a (env/cell-binding a-id) 0)
-                       (with-binding 'b (env/cell-binding b-id) 0))
-        outer-env (-> (h/default-bindings)
-                      (with-binding 'a (env/cell-binding a-id) 0)
-                      (with-binding 'b (env/cell-binding b-id) 0))
-        expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
-        compiled (compile-expr expr outer-env {:net n2})
-        result-net (run-compiled compiled)]
-    (is (= value/nothing (strongest result-net (:cell compiled))))))
+    (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+          right (behavior-view [(hist/point-record 7 7)] #{[:b 7]})
+          [a-id n1] (behavior-cell net/empty-net left)
+          [b-id n2] (behavior-cell n1 right)
+          parent-env (-> (h/default-bindings)
+                         (with-binding 'a (env/cell-binding a-id) 0)
+                         (with-binding 'b (env/cell-binding b-id) 0))
+          outer-env (-> (h/default-bindings)
+                        (with-binding 'a (env/cell-binding a-id) 0)
+                        (with-binding 'b (env/cell-binding b-id) 0))
+          expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
+          compiled (compile-expr expr outer-env {:net n2})
+          result-net (run-compiled compiled)]
+      (is (= value/nothing (strongest result-net (:cell compiled))))))
 
 #_(deftest execute-sub-env-reuses-behavior-arithmetic-late-shared-timestamp
-  (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-        right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
-        left-6-8 (behavior-view [(hist/point-record 6 2)
-                                 (hist/point-record 8 3)]
-                                #{[:a 6] [:a 8]})
-        right-6-8 (behavior-view [(hist/point-record 6 7)
-                                  (hist/point-record 8 10)]
-                                 #{[:b 6] [:b 8]})
-        [a-id n1] (behavior-cell net/empty-net left-6)
-        [b-id n2] (behavior-cell n1 right-6)
-        parent-env (-> (h/default-bindings)
-                       (with-binding 'a (env/cell-binding a-id) 0)
-                       (with-binding 'b (env/cell-binding b-id) 0))
-        outer-env (-> (h/default-bindings)
-                      (with-binding 'a (env/cell-binding a-id) 0)
-                      (with-binding 'b (env/cell-binding b-id) 0))
-        expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
-        compiled (compile-expr expr outer-env {:net n2})
-        n4 (run-compiled compiled)
-        [_left-tasks n5] (seed-behavior-message n4 a-id left-6-8)
-        [right-tasks n6] (seed-behavior-message n5 b-id right-6-8)
-        result-net (nb/run-propagators n6 right-tasks)
-        out-content (net/network-cell-content result-net (:cell compiled))]
-    (is (= 9 (behavior-current-value n4 (:cell compiled))))
-    (is (= 13 (behavior-current-value result-net (:cell compiled))))
-    (is (= [{:at 6 :value 9}
-            {:at 8 :value 13}]
-           (behavior-records out-content)))))
+    (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+          right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
+          left-6-8 (behavior-view [(hist/point-record 6 2)
+                                   (hist/point-record 8 3)]
+                                  #{[:a 6] [:a 8]})
+          right-6-8 (behavior-view [(hist/point-record 6 7)
+                                    (hist/point-record 8 10)]
+                                   #{[:b 6] [:b 8]})
+          [a-id n1] (behavior-cell net/empty-net left-6)
+          [b-id n2] (behavior-cell n1 right-6)
+          parent-env (-> (h/default-bindings)
+                         (with-binding 'a (env/cell-binding a-id) 0)
+                         (with-binding 'b (env/cell-binding b-id) 0))
+          outer-env (-> (h/default-bindings)
+                        (with-binding 'a (env/cell-binding a-id) 0)
+                        (with-binding 'b (env/cell-binding b-id) 0))
+          expr (execute-sub-env-ast (parse "(be:+ a b)") parent-env 'a 'b)
+          compiled (compile-expr expr outer-env {:net n2})
+          n4 (run-compiled compiled)
+          [_left-tasks n5] (seed-behavior-message n4 a-id left-6-8)
+          [right-tasks n6] (seed-behavior-message n5 b-id right-6-8)
+          result-net (nb/run-propagators n6 right-tasks)
+          out-content (net/network-cell-content result-net (:cell compiled))]
+      (is (= 9 (behavior-current-value n4 (:cell compiled))))
+      (is (= 13 (behavior-current-value result-net (:cell compiled))))
+      (is (= [{:at 6 :value 9}
+              {:at 8 :value 13}]
+             (behavior-records out-content)))))
 
 #_(deftest compiler-2-application-can-execute-sub-env-behavior-arithmetic
-  (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
-        right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
-        left-6-8 (behavior-view [(hist/point-record 6 2)
-                                 (hist/point-record 8 3)]
-                                #{[:a 6] [:a 8]})
-        right-6-8 (behavior-view [(hist/point-record 6 7)
-                                  (hist/point-record 8 10)]
-                                 #{[:b 6] [:b 8]})
-        [a-id n1] (behavior-cell net/empty-net left-6)
-        [b-id n2] (behavior-cell n1 right-6)
-        inner-env (-> (h/default-bindings)
-                      (with-binding 'a (env/cell-binding a-id) 0)
-                      (with-binding 'b (env/cell-binding b-id) 0))
-        outer-env (-> (h/default-bindings)
-                      (with-binding 'a (env/cell-binding a-id) 0)
-                      (with-binding 'b (env/cell-binding b-id) 0))
-        outer-expr (execute-sub-env-ast (parse "(be:+ a b)") inner-env 'a 'b)
-        compiled (compile-expr outer-expr outer-env {:net n2})
-        n3 (run-compiled compiled)
-        [_left-tasks n4] (seed-behavior-message n3 a-id left-6-8)
-        [right-tasks n5] (seed-behavior-message n4 b-id right-6-8)
-        result-net (nb/run-propagators n5 right-tasks)
-        out-content (net/network-cell-content result-net (:cell compiled))]
-    (is (= 9 (behavior-current-value n3 (:cell compiled))))
-    (is (= 13 (behavior-current-value result-net (:cell compiled))))
-    (is (= [{:at 6 :value 9}
-            {:at 8 :value 13}]
-           (behavior-records out-content)))))
+    (let [left-6 (behavior-view [(hist/point-record 6 2)] #{[:a 6]})
+          right-6 (behavior-view [(hist/point-record 6 7)] #{[:b 6]})
+          left-6-8 (behavior-view [(hist/point-record 6 2)
+                                   (hist/point-record 8 3)]
+                                  #{[:a 6] [:a 8]})
+          right-6-8 (behavior-view [(hist/point-record 6 7)
+                                    (hist/point-record 8 10)]
+                                   #{[:b 6] [:b 8]})
+          [a-id n1] (behavior-cell net/empty-net left-6)
+          [b-id n2] (behavior-cell n1 right-6)
+          inner-env (-> (h/default-bindings)
+                        (with-binding 'a (env/cell-binding a-id) 0)
+                        (with-binding 'b (env/cell-binding b-id) 0))
+          outer-env (-> (h/default-bindings)
+                        (with-binding 'a (env/cell-binding a-id) 0)
+                        (with-binding 'b (env/cell-binding b-id) 0))
+          outer-expr (execute-sub-env-ast (parse "(be:+ a b)") inner-env 'a 'b)
+          compiled (compile-expr outer-expr outer-env {:net n2})
+          n3 (run-compiled compiled)
+          [_left-tasks n4] (seed-behavior-message n3 a-id left-6-8)
+          [right-tasks n5] (seed-behavior-message n4 b-id right-6-8)
+          result-net (nb/run-propagators n5 right-tasks)
+          out-content (net/network-cell-content result-net (:cell compiled))]
+      (is (= 9 (behavior-current-value n3 (:cell compiled))))
+      (is (= 13 (behavior-current-value result-net (:cell compiled))))
+      (is (= [{:at 6 :value 9}
+              {:at 8 :value 13}]
+             (behavior-records out-content)))))

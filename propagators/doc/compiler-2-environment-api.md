@@ -1,9 +1,8 @@
 # Compiler 2 live environment API
 
-Compiler 2 has one environment representation: a live compound-object cell
-identified by a `NodeId`. Environment maps and materialized compound values are
-rejected by compiler, session, closure, extension, and sub-environment entry
-points.
+A lexical frame has a stable cell ID. Its entries live on a compound object
+whose owner may be shared by multiple frames. Pass the frame ID to compiler,
+session, extension and closure APIs. A materialized map cannot replace it.
 
 ## Modules
 
@@ -45,55 +44,59 @@ environment ID. Temporal behavior bindings have been removed.
 
 ## Slot topology
 
-A canonical local is represented only by compound-object slots:
+Call `(env/owner network frame-id)` to locate the compound object.
+Root and session frames own their entries. A top-level application starts
+a new owner. Nested applications closing over that frame reuse its owner.
+The keys keep each lexical identity distinct.
 
-```text
-environment cell
-  -- symbol slot --> binding descriptor cell
-  -- :binding/value --> value cell
+| Slot on the owner | Contents |
+| --- | --- |
+| `[frame-id :env/frame]` | `{:parent-id parent-id :locals #{...}}` with a nil parent at the root |
+| `[frame-id 'x]` | A descriptor `{:binding/type :cell :binding/id value-id}` |
+
+The parent points to the captured frame. Traverse these links to inspect
+ancestry. There are no separate depth or scope-chain propagators. The old
+path from a bare symbol through a nested `:value` slot has been removed.
+This change applies to compiler environments only. Ordinary compound objects
+continue to use their declared keys.
+
+A reflective reader that already knows which frame binds a name can use the
+same slot API as any other compound object. Given a live network and frame,
+this returns the bound cell ID when the descriptor is available.
+
+```clojure
+(let [owner (env/owner network frame-id)
+      [ref props g] (obj/install-slot-access network [frame-id 'x] owner
+                                             (ids/new-node-id))
+      settled (nb/run-propagators g props)]
+  (env/binding-id (net/network-cell-strongest settled ref)))
 ```
 
-A child frame adds live parent, scope, chain, depth, and declared-local slots.
-The declared local-name set is complete when the frame is created. A local
-declaration blocks parent traversal even while its value is unavailable.
-
-The frame index records the addresses of the live scope chain and depth cells.
-Children read these cells directly when both addresses are available. For a late
-or external parent, slot readers connect the child as the parent becomes
-available. A reflected depth may differ from the length of the chain. Inspect
-the frame slots directly instead of counting intermediate slot readers.
+Here `obj`, `ids`, `nb` and `net` refer to `propagators.datastructures.compound-object`,
+`propagators.ids`, `propagators.network-builder` and `propagators.network`.
+Send updates to the returned value cell. Do not overwrite the descriptor.
+When the binding is pending, retain the installed network and observe the
+reference cell. Multiple distinct descriptors for the same key can conflict.
+The address index also records the current declaration for direct compilation.
 
 ## Lexical access
 
-Symbol compilation composes two propagators:
+The compiler uses the indexed canonical cell when it can resolve the name.
+For a live parent walk, install these two propagators in order, passing the
+network returned by the first installer into the second. Schedule both sets
+of returned propagator IDs.
 
 ```clojure
-(env/p:lexical-access-local-first
- symbol environment-id binding-answer-id)
-
-(env/p:binding-value
- binding-answer-id value-answer-id)
+(env/p:lexical-access-local-first 'x frame-id binding-answer-id)
+(env/p:binding-value binding-answer-id value-answer-id)
 ```
 
-`p:lexical-access-local-first` is a flat-GUR recursive declaration. It reads
-the local-name slot, selects the symbol slot when local, and follows the parent
-slot when missing. Nothing and contradiction wait according to propagator
-readiness. Late local values and late parent values wake the existing topology.
-
-The operator path uses the same slot access. There is no strongest-value
-environment lookup before application.
-
-An operator that already knows a compound key and does not need lexical parent
-selection installs the slot propagator directly:
-
-```clojure
-(obj/p:slot 'bias value-id environment-id)
-```
-
-This direct access still waits for missing compound information and wakes when
-the slot arrives. Compiler symbol lookup uses the recursive accessor because it
-must distinguish a declared local from a missing local before following
-`:env/parent`; direct slot access alone cannot preserve that shadowing rule.
+A reader waits for frame metadata. A declared local blocks traversal even
+while its descriptor or its value is pending. A frame missing the name
+continues the lookup at its parent. The second propagator connects the
+addressed cell to the answer, so a later value wakes existing consumers.
+Replacing a parent result with a new shadowing declaration after propagation
+would require retraction. Declare local names before evaluating the body.
 
 ## Runtime ownership
 

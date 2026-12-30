@@ -94,71 +94,30 @@ network, or scheduler branch participates in readiness.
 
 ## Live compound environments
 
-Every compiler environment is a compound object stored in a normal cell.
-Canonical locals are declared as live slot topology:
+A frame ID identifies a scope. The compound owner stores one descriptor for
+each qualified local and one entry for the frame itself. A closure captures
+the parent frame ID. Nested closures may share the same owner while their
+bindings remain independently addressable.
 
 ```clojure
 (env/p:declare-canonical-local 'x frame-id value-id)
 ```
 
-The graph shape is:
-
-```clojure
-{:frame-env
- {:env/parent captured-env
-  :env/local-bindings '#{x}
-  'x {:value value-cell}}}
-```
-
-Compiler bootstrap and session extensions declare root or child environments
-with `declare-root` and `declare-child`. Each symbol slot points to a binding
-descriptor, and the descriptor points to the bound value cell:
-
-```text
-environment --slot(x)--> binding-slot
-binding-slot --slot(:value)--> binding-descriptor
-binding-descriptor --binding-id--> value-cell
-```
-
-Callers schedule every returned `:prop-id`, so later values refine the same
-environment topology. Materialized environment imports are not supported.
+The installer declares the slot `[frame-id 'x]` on
+`(env/owner network frame-id)`. Its descriptor points to `value-id`.
+Inside a closure declaration the slot propagator is emitted once as an
+effect. The caller installs that effect on the active network. Outside
+this recording phase the installer returns the actual propagator ID to
+schedule.
 
 ## Recursive lexical access
 
-Local-first lookup is itself a flat recursive declaration authored with
-`propagators.install`:
-
-```clojure
-(-> ctx
-    (i/slot :env/local-bindings :local-names :frame)
-    (i/install :contains-local
-               (p:contains-binding? sym)
-               :local-names
-               :local-present)
-    (i/install :missing-local
-               (p:missing-binding? sym)
-               :local-names
-               :local-missing)
-    (i/when-named :local-binding
-                  :local-present
-                  (local-binding sym :frame :out))
-    (i/when-named :parent-frame
-                  :local-missing
-                  (parent-binding :frame :out)))
-```
-
-A declared local blocks parent traversal while its descriptor or value is
-unavailable. A definitely missing local recursively applies the same closure
-to the parent frame. Named availability gives each branch a stable identity,
-waits for `nothing` or contradiction, and declares its body once when usable.
-
-Compiler symbol evaluation remains two visible steps:
-
-```clojure
-(-> network
-    ((env/p:lexical-access-local-first sym environment-id binding-id))
-    ((env/p:binding-value binding-id value-id)))
-```
+`env/p:lexical-access-local-first` observes `[frame-id :env/frame]` on the
+owner. A declared local blocks parent traversal while its descriptor or
+value is unavailable. Otherwise the reader follows `:parent-id` and looks
+up the next frame’s owner. `env/p:binding-value` connects the cell named by
+the descriptor to the answer. See the [environment API](compiler-2-environment-api.md)
+for the current contract and a reflective read.
 
 ## Inspection and compatibility
 

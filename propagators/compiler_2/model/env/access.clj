@@ -1,5 +1,7 @@
 (ns propagators.compiler-2.model.env.access
-  (:require [propagators.cells.value :as value]
+  (:require [propagators.datastructures.compound-object :as obj]
+            [propagators.datastructures.compound-object.network-slot :as nslt]
+            [propagators.cells.value :as value]
             [propagators.compiler-2.model.env.binding :as binding]
             [propagators.compiler-2.model.env.index :as index]
             [propagators.core :as core]
@@ -12,73 +14,37 @@
             [propagators.runner :as runner]
             [propagators.stdlib.prop :as stdlib-prop]))
 
-(defn- p:contains? [sym]
-  (fn [names-id out-id]
-    ((prop/primitive-propagator
-      [:lexical-access/contains-binding sym]
-      (fn [names]
-        (if (and (set? names) (contains? names sym)) true value/nothing)))
-     names-id out-id)))
+(defn- listen [network owner slot target]
+  (let [id (binding/stable-node-id :lexical-slot owner slot target)]
+    (if-let [source (obj/existing-slot-cell-id network slot owner)]
+      (gur/declare-prop id [:lexical-access/slot slot] [source] [target] stdlib-prop/forward-activation)
+      (gur/declare-prop id [:lexical-access/watch slot] [owner target] [target owner]
+                        (nslt/network-slot-activation slot target owner)))))
 
-(defn- p:missing? [sym]
-  (fn [names-id out-id]
-    ((prop/primitive-propagator
-      [:lexical-access/missing-binding sym]
-      (fn [names]
-        (if (and (set? names) (not (contains? names sym))) true value/nothing)))
-     names-id out-id)))
-
-(defn- local-binding [sym frame out]
-  (fn [ctx]
-    (-> ctx
-        (i/slot sym :binding-slot frame)
-        (i/slot binding/binding-value-key :binding :binding-slot)
-        (i/copy :binding out))))
-
-(defn- parent-binding [frame out]
-  (fn [ctx]
-    (-> ctx
-        (i/slot binding/env-parent-key :parent frame)
-        (i/recur [:parent] out))))
-
-(defn lexical-access-declaration [sym]
-  (gur/recursive-declaration
-   (symbol (str "compiler-2-lexical-access-" sym))
-   (fn [ctx [frame-id] out-id]
-     (-> ctx
-         (i/$ {:frame frame-id :out out-id})
-         (i/slot binding/env-local-bindings-key :local-names :frame)
-         (i/install :contains-local (p:contains? sym)
-                    :local-names :local-present)
-         (i/install :missing-local (p:missing? sym)
-                    :local-names :local-missing)
-         (i/when-named :local-binding :local-present
-                       (local-binding sym :frame :out))
-         (i/when-named :parent-frame :local-missing
-                       (parent-binding :frame :out))))))
-
-(defn lexical-access-id [sym]
-  (gur/stable-node-id [:compiler-2 :lexical-access sym]))
-
-(defn- ensure-closure [network sym closure-id]
-  (let [candidate (net/network-cell-strongest network closure-id)]
-    (cond
-      (value/nothing? candidate)
-      (nb/seed-cell network closure-id (lexical-access-declaration sym))
-      (gur/recursive-closure? candidate) network
-      (value/contradiction? candidate) network
-      :else
-      (throw (ex-info "Lexical access closure cell contains an unsupported value"
-                      {:symbol sym :closure-id closure-id :value candidate})))))
+(defn- follow [network sym frame out seen]
+  (when (seen frame) (throw (ex-info "Cyclic lexical environment" {:frame frame})))
+  (let [owner (index/owner network frame)
+        key [:lexical-access frame sym out]
+        meta-id (binding/stable-node-id key :meta)
+        activate
+        (fn [_ _ g]
+          (let [{:keys [parent-id locals]} (net/network-cell-strongest g meta-id)]
+            (cond
+              (or (contains? locals sym) (index/local-binding-id g frame sym))
+              {:effects [(listen g owner [frame sym] out)]}
+              parent-id {:effects (follow g sym parent-id out (conj seen frame))}
+              :else [])))]
+    [(gur/declare-cell meta-id)
+     (listen network owner [frame binding/frame-key] meta-id)
+     (gur/declare-prop (binding/stable-node-id key :next) [:lexical-access/route sym]
+                       [meta-id] [] activate)]))
 
 (defn p:lexical-access-local-first [sym env-id out-id]
   (fn [network]
-    (let [closure-id (lexical-access-id sym)
-          prepared (reduce nb/ensure-cell network [closure-id env-id out-id])
-          seeded (ensure-closure prepared sym closure-id)
-          effect (gur/apply-closure-effect closure-id [env-id] out-id)
-          [_ installed] (core/eval-activation-result effect seeded)]
-      [[(:id effect)] installed])))
+    (let [g (reduce nb/ensure-cell network [env-id out-id])
+          effects (follow g sym env-id out-id #{})
+          [_ installed] (core/eval-activation-result {:effects effects} g)]
+      [(mapv :id (filter #(= :network/declare-propagator (:op %)) effects)) installed])))
 
 (defn p:binding-value [binding-answer-id value-answer-id]
   (let [key [:compiler-2 :binding-value binding-answer-id value-answer-id]

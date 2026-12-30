@@ -13,14 +13,19 @@
 (defn runtime-topology-value [network key]
   (get (runtime-topology network) key))
 
-(defn declare-frame-addresses [network env-id source-id chain-id & [parent-id depth-id]]
-  (net/update-net-dict-entry
-   network lexical-topology-key
-   #(cond-> (-> (or % {})
-                (assoc-in [:frames env-id :scope/source-id] source-id)
-                (assoc-in [:frames env-id :scope/chain-id] chain-id)
-                (assoc-in [:frames env-id :scope/depth-id] depth-id))
-      parent-id (assoc-in [:frames env-id :parent-id] parent-id))))
+(defn- frame-address [network frame field]
+  (or (get-in (net/network-dict-entry network lexical-topology-key) [:frames frame field])
+      (runtime-topology-value network [:frame frame field])))
+
+(defn owner [network frame]
+  (or (frame-address network frame :owner) frame))
+
+(defn declare-frame-addresses [network env-id parent-id source shared?]
+  ;; Each top-level application owns its DAG. Nested scopes qualify their
+  ;; slots by frame id so siblings can share storage without sharing bindings.
+  (let [id (when shared? (or (frame-address network parent-id :owner) env-id))]
+    (net/update-net-dict-entry network lexical-topology-key
+                               update-in [:frames env-id] assoc :owner id :parent-id parent-id :source source)))
 
 (defn declare-binding-address [network env-id sym binding-id]
   (net/update-net-dict-entry
@@ -98,14 +103,15 @@
       (when-not (contains? seen frame-id)
         (let [frame (get frames frame-id)]
           (or (local-binding-status frame runtime frame-id sym)
-              (if-let [parent (or (:parent-id frame)
-                                  (get runtime [:frame frame-id :parent-id]))]
-                (recur parent (conj seen frame-id))
-                (if (or frame
-                        (get runtime [:frame frame-id :scope/source-id])
-                        (get runtime [:frame frame-id :scope/chain-id]))
-                  {:status :missing}
-                  {:status :unknown}))))))))
+              (let [source (or (:source frame) (get runtime [:frame frame-id :source]))
+                    parent (or (:parent-id frame) (get runtime [:frame frame-id :parent-id]))]
+                (cond
+                  ;; A predeclared local shadows its parent before its slot arrives.
+                  (and source (contains? (:locals (net/network-cell-strongest network source)) sym))
+                  {:status :pending}
+                  parent (recur parent (conj seen frame-id))
+                  (or frame source) {:status :missing}
+                  :else {:status :unknown}))))))))
 
 (defn lexical-binding-id [network sym env-id]
   (let [{:keys [status binding/id]} (lexical-binding-status network sym env-id)]
@@ -122,16 +128,12 @@
   (let [{:keys [frames]} (net/network-dict-entry network lexical-topology-key)]
     (vec
      (mapcat
-      (fn [[env-id {:keys [scope/source-id scope/chain-id parent-id bindings
-                           current-bindings]}]]
+      (fn [[env-id {:keys [owner source parent-id bindings current-bindings]}]]
         (concat
          (keep identity
-               [(when source-id
-                  (fvm/bind-name lexical-topology-scope
-                                 [:frame env-id :scope/source-id] source-id))
-                (when chain-id
-                  (fvm/bind-name lexical-topology-scope
-                                 [:frame env-id :scope/chain-id] chain-id))
+               [(when source (fvm/bind-name lexical-topology-scope [:frame env-id :source] source))
+                (when owner
+                  (fvm/bind-name lexical-topology-scope [:frame env-id :owner] owner))
                 (when parent-id
                   (fvm/bind-name lexical-topology-scope
                                  [:frame env-id :parent-id] parent-id))])

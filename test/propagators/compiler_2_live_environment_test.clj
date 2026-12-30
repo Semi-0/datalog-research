@@ -1,7 +1,8 @@
 (ns propagators.compiler-2-live-environment-test
   (:require [clojure.test :refer [deftest is]]
             [propagators.cells.value :as value]
-            [propagators.compiler-2.model.env.binding :as binding]
+            [propagators.compiler-2.main :as main]
+            [propagators.compiler-2.runtime.application :as app]
             [propagators.datastructures.compound-object :as obj]
             [propagators.compiler-2.model.env.index :as index]
             [propagators.compiler-2.model.env :as env]
@@ -98,7 +99,7 @@
   (let [[parent child outer inner] (repeatedly 4 ids/new-node-id)
         n (-> net/empty-net
               (index/declare-binding-address parent 'x outer)
-              (index/declare-frame-addresses child nil nil parent)
+              (index/declare-frame-addresses child parent nil false)
               (index/declare-binding-address child 'x inner)
               (nb/install-cell inner))]
     (is (value/nothing? (net/network-cell-strongest n inner)))
@@ -132,51 +133,99 @@
     (is (= [child child child] @scans))))
 
 (defn- reflected [network frame slot]
-  (let [[id props installed] (obj/install-slot-access network slot frame (ids/new-node-id))]
+  (let [[id props installed] (obj/install-slot-access network [frame slot]
+                                                      (env/owner network frame)
+                                                      (ids/new-node-id))]
     (net/network-cell-strongest (nb/run-propagators installed props) id)))
 
-(deftest sibling-frames-share-live-parent-cells-and-keep-their-own-addresses
-  (let [[root left right] (repeatedly 3 ids/new-node-id)
+(deftest sibling-frames-share-a-parent-and-keep-their-own-addresses
+  (let [[root left right a b] (repeatedly 5 ids/new-node-id)
         r (env/declare-root net/empty-net root [])
-        l (env/declare-child (:net r) root left [])
-        h (env/declare-child (:net l) root right [])
-        frames (get (net/network-dict-entry (:net h) index/lexical-topology-key) :frames)
-        parent-key [:compiler-2 :root-env root]
-        root-label [:env/root root]]
+        l (env/declare-child (:net r) root left [['x (env/cell-binding a)]])
+        h (env/declare-child (:net l) root right [['x (env/cell-binding b)]])]
     (doseq [order [[r l h] [h l r]]]
-      (let [n (nb/run-propagators (:net h) (vec (mapcat :props order)))
-            object (obj/as-accessor-network (net/network-cell-strongest n root))]
-        (doseq [[slot role] [[env/env-depth-key :depth] [env/env-scope-chain-key :chain]]]
-          (is (= #{(binding/stable-node-id parent-key role)}
-                 (obj/accessor-parent-ids object slot))))
-        (doseq [child [left right]]
-          (let [id (binding/stable-node-id [:compiler-2 :sub-env root child] :child-chain)
-                chain [root-label [:env/child child]]]
-            (is (= id (:scope/chain-id (frames child))))
-            (is (= chain (net/network-cell-strongest n id)
-                   (reflected n child env/env-scope-chain-key)))
-            (is (= 1 (reflected n child env/env-depth-key)))))))))
+      (let [n (nb/run-propagators (:net h) (vec (mapcat :props order)))]
+        (doseq [[child id] [[left a] [right b]]]
+          (let [info (reflected n child env/frame-key)]
+            (is (= root (:parent-id info)))
+            (is (= #{'x} (:locals info)))
+            (is (= id (env/binding-id (reflected n child 'x))))
+            (is (= id (env/lexical-binding-id n 'x child)))))))))
 
 (deftest descendants-observe-a-root-declared-after-they-settle
-  (let [[root child grand] (repeatedly 3 ids/new-node-id)
+  (let [[root child grand answer] (repeatedly 4 ids/new-node-id)
         c (env/declare-child (nb/ensure-cell net/empty-net root) root child [])
         g (env/declare-child (:net c) child grand [])
-        before (run g (:props c))
-        after (run (env/declare-root before root []) [])]
-    (doseq [key [env/env-depth-key env/env-scope-chain-key]]
-      (is (value/nothing? (reflected before grand key))))
-    (is (= 2 (reflected after grand env/env-depth-key)))
-    (is (= [[:env/root root] [:env/child child] [:env/child grand]]
-           (reflected after grand env/env-scope-chain-key)))))
+        [props installed] ((env/p:lexical-access-local-first 'x grand answer) (run g (:props c)))
+        before (nb/run-propagators installed props)
+        after (run (env/declare-root before root [['x 42]]) [])
+        id (env/binding-id (net/network-cell-strongest after answer))]
+    (is (value/nothing? (net/network-cell-strongest before answer)))
+    (is (= child (:parent-id (reflected after grand env/frame-key))))
+    (is (= root (:parent-id (reflected after child env/frame-key))))
+    (is (= id (env/binding-id (reflected after root 'x))))
+    (is (= 42 (net/network-cell-strongest after id)))))
 
-(deftest unindexed-parent-depth-is-independent-of-its-chain-length
-  (let [[root child depth chain] (repeatedly 4 ids/new-node-id)
-        base (nb/install-cells [root child depth chain])
-        [d n] ((obj/p:slot env/env-depth-key depth root) base)
-        [c n] ((obj/p:slot env/env-scope-chain-key chain root) n)
-        external (-> n (nb/seed-cell depth 9) (nb/seed-cell chain [[:env/root root]])
-                     (nb/run-propagators [d c]))
-        final (run (env/declare-child external root child []) [])]
-    (is (= 10 (reflected final child env/env-depth-key)))
-    (is (= [[:env/root root] [:env/child child]]
-           (reflected final child env/env-scope-chain-key)))))
+(deftest descriptor-reader-before-local-declaration-observes-the-real-cell
+  (let [[root child answer local] (repeatedly 4 ids/new-node-id)
+        r (run (env/declare-root net/empty-net root [['x 1]]) [])
+        [frame n] ((env/p:scope-frame root child '[x]) r)
+        [lookup n] ((env/p:lexical-access-local-first 'x child answer) n)
+        before (nb/run-propagators n (into frame lookup))
+        after (run (env/declare-bindings before child [['x (env/cell-binding local)]]) [])]
+    (is (value/nothing? (net/network-cell-strongest before answer)))
+    (is (nil? (env/resolve-binding-id before child 'x)))
+    (is (= local (env/resolve-binding-id after child 'x)))
+    (is (= (env/cell-binding local) (net/network-cell-strongest after answer)))
+    (is (= local (env/binding-id (reflected after child 'x))))))
+
+(defn- application-frames [network sym]
+  (for [{:keys [frame-id]} (app/application-topologies network)
+        :when (and frame-id (env/local-binding-id network frame-id sym))]
+    frame-id))
+
+(deftest shared-application-owner-preserves-siblings-captures-and-shadowing
+  (let [compiled (main/compile-source
+                  "((network [x]
+                      (+ ((network [y] (+ x y)) 4)
+                         ((network [x y] (+ x y)) 8 1))) 2)")
+        n (run compiled [])
+        [a b :as children] (application-frames n 'y)
+        parent (:parent-id (reflected n a env/frame-key))]
+    (is (= 15 (net/network-cell-strongest n (:cell compiled))))
+    (is (= 2 (count children)))
+    (is (not= a b))
+    (is (= parent (:parent-id (reflected n b env/frame-key))))
+    (is (= parent (env/owner n a) (env/owner n b)))
+    (is (= #{4 1} (set (map #(net/network-cell-strongest n (env/binding-id (reflected n % 'y)))
+                            children))))
+    (is (= #{8 2}
+           (set (for [child children]
+                  (let [ref (ids/new-node-id)
+                        [props g] ((env/p:lexical-access-local-first 'x child ref) n)
+                        settled (nb/run-propagators g props)
+                        id (env/binding-id (net/network-cell-strongest settled ref))]
+                    (net/network-cell-strongest settled id))))))))
+
+(deftest write-through-application-descriptor-wakes-the-body
+  (let [compiled (main/compile-source "(let-cell [a] ((network [x] (+ x 1)) a))")
+        n (run compiled [])
+        f (first (application-frames n 'x))
+        id (env/binding-id (reflected n f 'x))
+        [tasks g] (core/eval-cells [(message id 9)] n)
+        updated (nb/run-propagators g tasks)]
+    (is (= id (env/local-binding-id n f 'x)))
+    (is (value/nothing? (net/network-cell-strongest n (:cell compiled))))
+    (is (= 9 (net/network-cell-strongest updated id)))
+    (is (= 10 (net/network-cell-strongest updated (:cell compiled))))
+    (is (= id (env/binding-id (reflected updated f 'x))))))
+
+(deftest repeated-declarations-keep-identity-and-conflicting-descriptors-visible
+  (let [[root a b] (repeatedly 3 ids/new-node-id)
+        declare-x (fn [n id] (run (env/declare-bindings n root [['x (env/cell-binding id)]]) []))
+        initial (run (env/declare-root net/empty-net root [['x (env/cell-binding a)]]) [])
+        duplicate (declare-x initial a)
+        multiple (declare-x duplicate b)]
+    (is (= a (env/binding-id (reflected duplicate root 'x))))
+    (is (= b (env/local-binding-id multiple root 'x)))
+    (is (value/contradiction? (reflected multiple root 'x)))))

@@ -1,5 +1,8 @@
 # Compiler-2 Progress and Priorities
 
+> Historical snapshot. The [live environment API](compiler-2-environment-api.md)
+> supersedes the frame layout and lexical lookup descriptions below.
+
 Status snapshot: 2026-07-15, on
 `codex/compiler-2-closure-correctness`.
 
