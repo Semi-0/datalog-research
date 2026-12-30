@@ -4,7 +4,6 @@
             [propagators.compiler-2.model.closure-value :as closure-value]
             [propagators.compiler-2.model.env :as env]
             [propagators.compiler-2.runtime.returned-outputs :as returned-outputs]
-            [propagators.compiler-2.runtime.declaration-effects :as core]
             [propagators.gur :as gur]
             [propagators.ids :as ids]
             [propagators.message :refer [message]]
@@ -199,9 +198,9 @@
 
 (defn- install-one
   [{:keys [net prop-ids]} installer]
-  (let [[installed next-net] (installer net)]
-    {:net (nb/register-props next-net (installed-prop-ids installed))
-     :prop-ids (into prop-ids (installed-prop-ids installed))}))
+  (let [[installed next-net] (installer net)
+        ids (installed-prop-ids installed)]
+    {:net (nb/register-props next-net ids) :prop-ids (into prop-ids ids)}))
 
 (defn- install-all
   [network installers]
@@ -436,20 +435,17 @@
                 {:application-id application-id
                  :result body-result-id})))))
 
-(defn- application-name-effects
-  [application-id relations]
-  (mapv (fn [[role id]]
-          (gur/bind-name application-name-scope
-                         [application-id role]
-                         id))
-        relations))
+(defn- application-names [effects key operator context result args & [frame parent]]
+  (let [bind (fn [role id] (gur/bind-name application-name-scope [key role] id))]
+    (reduce-kv (fn [xs i id] (conj xs (bind [:argument i] id)))
+               (cond-> (conj effects (bind :operator operator) (bind :context context))
+                 frame (conj (bind :captured-environment parent) (bind :frame frame))
+                 true (conj (bind :result result)))
+               (vec args))))
 
-(defn- declaration-result
-  [base application-id compiled relations]
+(defn- declaration-result [compiled names]
   (let [declared (nb/result (:net compiled))]
-    {:effects (into (application-name-effects application-id relations)
-                    (:effects declared))
-     :messages (:messages declared)}))
+    {:effects (into names (:effects declared)) :messages (:messages declared)}))
 
 (defn- declare-closure-effects
   [compile* declaration-id lexical-env-id closure-info
@@ -468,16 +464,9 @@
                           frame-id context-id
                           declaration-id closure-info)
             (route-body-result application-id outputs result-id))]
-    (declaration-result
-     base application-id compiled
-     (concat [[:operator (:closure-id gur-context)]
-              [:context context-id]
-              [:captured-environment lexical-env-id]
-              [:frame frame-id]
-              [:result result-id]]
-             (map-indexed (fn [position id]
-                            [[:argument position] id])
-                          argument-ids)))))
+    (declaration-result compiled
+                        (application-names [] application-id (:closure-id gur-context) context-id
+                                           result-id argument-ids frame-id lexical-env-id))))
 
 (defn closure-application-effects
   [compile* declaration-id lexical-env-id closure-info
@@ -515,14 +504,9 @@
            (ex-info "Primitive application declared no output"
                     {:application-id application-id
                      :selected-output selected-output})))]
-    (declaration-result
-     base application-id routed
-     (concat [[:operator (:closure-id gur-context)]
-              [:context context-id]
-              [:result result-id]]
-             (map-indexed (fn [position id]
-                            [[:argument position] id])
-                          argument-ids)))))
+    (declaration-result routed
+                        (application-names [] application-id (:closure-id gur-context) context-id
+                                           result-id argument-ids))))
 
 (defn install-application
   [state operator-id argument-ids result-id]
@@ -534,24 +518,15 @@
         name-effect (gur/bind-name application-name-scope
                                    application-id
                                    (:id apply-effect))
-        relation-effects
-        (application-name-effects
-         topology-id
-         (concat [[:operator operator-id]
-                  [:context (:context-id state)]
-                  [:result result-id]]
-                 (map-indexed (fn [position id]
-                                [[:argument position] id])
-                              argument-ids)))
-        effects (into [apply-effect name-effect] relation-effects)
         caller (:application/caller state)
-        [_ installed]
-        (core/eval-activation-result
-         (cond-> effects
-           caller (conj (gur/bind-name [application-name-scope caller]
-                                       [application-id (:path state) (:application/label state) topology-id]
-                                       operator-id)))
-         (:net state))]
+        effects (application-names [apply-effect name-effect] topology-id operator-id
+                                   (:context-id state) result-id argument-ids)
+        installed (nb/install-effects
+                   (:net state)
+                   (cond-> effects
+                     caller (conj (gur/bind-name [application-name-scope caller]
+                                                 [application-id (:path state) (:application/label state) topology-id]
+                                                 operator-id))))]
     [(-> state
          (assoc :net installed)
          (update :props (fnil conj []) (:id apply-effect))

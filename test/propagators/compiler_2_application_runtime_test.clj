@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [propagators.cells.value :as value]
             [propagators.compiler-2.runtime.application :as application]
+            [propagators.compiler-2.runtime.declaration-effects :as effects]
             [propagators.core :as core]
             [propagators.gur :as gur]
             [propagators.ids :as ids]
@@ -129,3 +130,24 @@
     (is (not-any? #{(application/boundary-name (:application-id topology) :inbound 0)
                     (application/boundary-name (:application-id topology) :outbound [:argument 0])}
                   names))))
+
+(deftest application-is-reflective-during-closure-compilation
+  (let [[op arg context out] (repeatedly 4 ids/new-node-id)
+        base (reduce nb/ensure-cell net/empty-net [op arg context out])
+        view (net/update-net-dict-entry (effects/begin base) effects/buffer-key
+                                        assoc :defer-lexical-slots? true)
+        [state _] (application/install-application
+                   {:net view :context-id context :props [] :application/app-id [:test :nested]}
+                   op [arg arg] out)
+        installed (:net state)
+        topology (application/application-topology installed (peek (:applications state)))
+        id (peek (:props state))]
+    (is (= [arg arg] (:argument-ids topology)))
+    (is (= out (:result-id topology)))
+    (is (= context (:context-id topology)))
+    (is (= op (:operator-id topology)))
+    (is (prop/prop? (net/network-env-lookup installed id)))
+    (is (contains? (net/net-graph installed) id))
+    (is (nil? (net/network-env-lookup view id)))
+    (is (= 1 (count (filter #(= :network/declare-propagator (:op %))
+                            (:effects (effects/result installed))))))))

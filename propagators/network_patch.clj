@@ -135,12 +135,13 @@
 
     :network/bind-name
     (let [{:keys [scope name id]} declaration
-          watchers (get (net/network-dict-entry network ::watchers) scope)]
-      (if (and (seq watchers)
-               (= id (get-in (net/network-dict-entry network name-bindings-key) [scope name])))
+          watchers (get (net/network-dict-entry network ::watchers) scope)
+          bindings (net/network-dict-entry network name-bindings-key)
+          names (get bindings scope)]
+      (if (and (seq watchers) (= id (get names name)))
         [tq/empty-queue network]
         [(tq/enqueue-all tq/empty-queue watchers)
-         (net/update-net-dict-entry network name-bindings-key assoc-in [scope name] id)]))
+         (net/assoc-net-dict-entry network name-bindings-key (assoc bindings scope (assoc names name id)))]))
 
     (throw (ex-info "unknown network declaration patch"
                     {:patch declaration}))))

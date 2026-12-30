@@ -135,6 +135,9 @@
   ([network id content strongest]
    (register-cell (nb/install-cell network id content strongest) id)))
 
+(defn install-effects [network effects]
+  (reduce emit-effect (second (core/eval-effects effects network)) effects))
+
 (defn eval-activation-result [activation network]
   (let [[tasks installed] (core/eval-activation-result activation network)
         {:keys [effects messages]} (patch/normalize-activation-return activation)]
