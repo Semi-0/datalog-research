@@ -10,7 +10,6 @@
             [propagators.compiler-2.runtime.session.extension :as extension]
             [propagators.datastructures.compound-object :as object]
             [propagators.datastructures.layered-value :as datum]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.tms.distributed :as tms]
             [propagators.message :refer [message]]
             [propagators.network :as net]
@@ -542,23 +541,19 @@
                           {:operation name :reason (ex-message error)})))))))
 
 (defn- transport-base [candidate]
-  (let [unscoped (scope-source/unwrap candidate)]
-    (cond
-      (not= candidate unscoped)
-      (transport-base unscoped)
+  (cond
+    (tms/distributed-value? candidate)
+    (transport-base
+     (-> candidate
+         tms/strongest-distributed-value
+         tms/distributed-base-value))
 
-      (tms/distributed-value? candidate)
-      (transport-base
-       (-> candidate
-           tms/strongest-distributed-value
-           tms/distributed-base-value))
+    (and (datum/layer-present? candidate :base)
+         (datum/layer-present? candidate :support))
+    (transport-base (datum/layer-value candidate :base))
 
-      (and (datum/layer-present? candidate :base)
-           (datum/layer-present? candidate :support))
-      (transport-base (datum/layer-value candidate :base))
-
-      :else
-      candidate)))
+    :else
+    candidate))
 
 (defn- primitive-result [name f arguments]
   (let [arguments (mapv transport-base arguments)]

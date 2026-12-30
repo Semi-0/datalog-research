@@ -6,7 +6,6 @@
             [propagators.cells.value :as value]
             [propagators.datastructures.compound-object :as obj]
             [propagators.datastructures.dependency :as dependency]
-            [propagators.datastructures.scope-source :as scope]
             [propagators.datastructures.tms.core :as tms]
             [propagators.experimental.visualization.ttms :as ttms]
             [propagators.message :as message]

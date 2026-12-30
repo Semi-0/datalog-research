@@ -21,7 +21,6 @@
             [propagators.datastructures.membership-collection :as membership]
             [propagators.datastructures.layered-value :as datum]
             [propagators.datastructures.reducer-cell :as reducer]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.tms :as tms]
             [propagators.ids :as ids]
             [propagators.gur :as gur]
@@ -149,37 +148,17 @@
 
 (defn- distributed-current-value
   [n id]
-  (let [v (scope-source/unwrap (strongest n id))]
+  (let [v (strongest n id)]
     (if (value/unusable? v)
       v
       (tms/distributed-base-value v))))
 
-(defn- addressed-cell-id
-  [n id]
-  (let [candidate (strongest n id)
-        address (when (scope-source/scope-value? candidate)
-                  (scope-source/binding-address candidate))]
-    (if (and (ids/node-id? address)
-             (contains? (net/net-env n) address))
-      address
-      id)))
-
 (defn- distributed-slot-keys
   [n id]
-  (-> (net/network-cell-content n (addressed-cell-id n id))
+  (-> (net/network-cell-content n id)
       tms/distributed-slots
       keys
       set))
-
-(defn- scoped-base
-  [v]
-  (scope-source/base-value v))
-
-(defn- scoped-candidate-count
-  [content]
-  (if (scope-source/scope-content? content)
-    (count (scope-source/content-candidates content))
-    0))
 
 (defn- install-empty-cells
   [n ids]
@@ -2175,7 +2154,7 @@
         compiled (compile-source "(let-cell [] (define value :yes) (define premise :from-pair) (define tms (let-cell [port] port)) (define pair (cons value premise)) (tms-insert tms (car pair) (cdr pair)) tms)"
                                  env)
         n0 (run-compiled compiled)
-        result-id (addressed-cell-id n0 (:cell compiled))
+        result-id (:cell compiled)
         view (reducer/reduced-result (strongest n0 result-id))]
     (is (= #{:from-pair} (tms/active-premises view)))
     (is (= :yes (tms/proposition-value view :answer)))
@@ -2657,8 +2636,7 @@
     (is (= (env/cell-binding bound-id)
            (strongest settled binding-answer-id)))
     (is (= 12 (strongest settled value-answer-id)))
-    (is (not (scope-source/scope-value?
-              (strongest settled value-answer-id))))))
+    (is (= 12 (net/network-cell-content settled value-answer-id)))))
 
 #_(deftest execute-sub-env-reuses-behavior-arithmetic-point-non-continuation
   (let [left (behavior-view [(hist/point-record 6 2)] #{[:a 6]})

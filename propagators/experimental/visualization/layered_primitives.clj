@@ -7,7 +7,6 @@
             [propagators.compiler-2.runtime.session.extension :as extension]
             [propagators.datastructures.dependency :as dependency]
             [propagators.datastructures.layered-value :as datum]
-            [propagators.datastructures.scope-source :as scope]
             [propagators.experimental.ttms-primitives :as ttms]
             [propagators.experimental.visualization.data :as data]
             [propagators.experimental.visualization.ttms :as publication]
@@ -30,8 +29,7 @@
       :else
       (dependency/dependency-value
        (dependency/unwrap unwrapped)
-       (set/union (dependency/sources unwrapped)
-                  (if (scope/scope-value? v) (scope/dependencies v) #{}))))))
+       (dependency/sources unwrapped)))))
 
 (def sources-closure
   (layer-procedure/argument-layer

@@ -9,7 +9,6 @@
             [propagators.compiler-2-functional-network-test :as fixture]
             [propagators.core :as core]
             [propagators.datastructures.layered-value :as datum]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.tms :as tms]
             [propagators.experimental.visualization.data :as data]
             [propagators.gur :as gur]
@@ -178,7 +177,7 @@
         recovered (advance withdrawn output (tms/distributed-premise-update :definition/op 2 true))
         replay (nb/run-propagators recovered (:props compiled))
         base (fn [n] (-> (net/network-cell-strongest n output)
-                         scope-source/unwrap tms/distributed-base-value))]
+                         tms/distributed-base-value))]
     (is (seq (gur-frames network)))
     (is (= 12 (base network)))
     (is (value/nothing? (base withdrawn)))

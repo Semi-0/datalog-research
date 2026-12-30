@@ -2,7 +2,6 @@
   "Block-version premise primitives for additive compiler/runtime clients."
   (:require [propagators.cells.value :as value]
             [propagators.compiler-2.compiler.basis :as h]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.tms.distributed :as tms]
             [propagators.message :refer [message]]
             [propagators.network :as net]
@@ -64,10 +63,9 @@
 
 (defn- semantic-base
   [v]
-  (let [v (scope-source/unwrap v)]
-    (if (tms/distributed-value? v)
-      (-> v tms/strongest-distributed-value tms/distributed-base-value)
-      v)))
+  (if (tms/distributed-value? v)
+    (-> v tms/strongest-distributed-value tms/distributed-base-value)
+    v))
 
 (defn- support-version [contents]
   (->> contents

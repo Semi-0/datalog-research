@@ -129,8 +129,7 @@ Evidence from the network-slot declaration migration:
   the previous generic application answer, not contradict it.
 
 This likely belongs in a shared first-order refining-information layer, not as a
-generic-procedure special case. The shape is close to compiler-2 lexical
-scope-source: keep multiple candidates as cell content, let strongest selection
+generic-procedure special case. Keep multiple candidates as cell content, let strongest selection
 choose the current answer, and preserve enough source identity to revise or
 supersede earlier answers without flattening them into a single raw value.
 

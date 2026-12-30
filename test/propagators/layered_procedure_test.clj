@@ -8,7 +8,6 @@
             [propagators.layered :as layered]
             [propagators.layered.procedure :as layer-procedure]
             [propagators.layered.runtime :as layered-runtime]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.named-network :as named]
             [propagators.network :as net]
             [propagators.network-builder :as nb]
@@ -213,62 +212,52 @@
     (is (= #{:event/conflict :argument/a :argument/b}
            (obj/slot-value output :provenance)))))
 
-(deftest layered-contradiction-unions-scoped-operator-provenance
+(deftest layered-contradiction-unions-explicit-operator-provenance
   (let [{:keys [net proc]} (prov-arith/+ net/empty-net)
         proc-value (layered-runtime/materialize-layered-cell-value net proc)
-        scoped-proc-id (new-node-id)
+        annotated-proc-id (new-node-id)
         operator-token {:provenance/type :lexical-access
                         :lookup/key :test/conflicting-operator
                         :scope/source :child
                         :scope/chain [:root :child]}
-        scoped-proc (scope-source/scope-value :child
-                                              nil
-                                              [:root :child]
-                                              proc-value
-                                              #{operator-token})
-        n0 (nb/install-cell net scoped-proc-id scoped-proc scoped-proc)
+        annotated-proc (-> (obj/empty-compound-object)
+                          (nb/add-named-cell :base (obj/slot-value proc-value :base))
+                          (nb/add-named-cell :provenance #{operator-token}))
+        n0 (nb/install-cell net annotated-proc-id annotated-proc annotated-proc)
         contradiction (value/contradiction-with-provenance #{:input/conflict})
-        result (run-base-only-application n0 scoped-proc-id contradiction 5)]
+        result (run-base-only-application n0 annotated-proc-id contradiction 5)]
     (is (value/contradiction? (obj/slot-value (:out-object result) :base)))
     (is (= #{:input/conflict}
            (value/contradiction-provenance (obj/slot-value (:out-object result) :base))))
     (is (= #{operator-token}
            (obj/slot-value (:out-object result) :provenance)))))
 
-(deftest apply-layered-carries-scope-provenance
-  (testing "scope provenance joins the existing provenance layer"
-    (let [{base-net :net proc :proc} (prov-arith/+ net/empty-net)
-          {call-net :net a :a b :b out :out} (new-layered-call base-net)
-          apply (install-layered-apply call-net proc a b out)
-          token {:provenance/type :lexical-access
-                 :lookup/key :test/a
-                 :scope/source :child
-                 :scope/chain [:root :child]}
-          a-value (scope-source/scope-value :child nil [:root :child] 10 #{token})
-          n (-> (:net apply)
-                (nb/seed-cell a a-value)
-                (nb/seed-cell b 20)
-                (nb/run-propagators [(:prop apply)]))
-          out-value (net/network-cell-value n out)]
-      (assert-layer out-value :base 30)
-      (assert-layer out-value :provenance #{token}))))
+(deftest apply-layered-carries-lexical-provenance
+  (let [{:keys [net proc]} (prov-arith/+ net/empty-net)
+        token {:provenance/type :lexical-access
+               :lookup/key :test/a
+               :scope/source :child
+               :scope/chain [:root :child]}
+        result (run-layered-application
+                net #(install-layered-apply %1 proc %2 %3 %4)
+                10 #{token} 20 #{})]
+    (assert-layer (:out-object result) :base 30)
+    (assert-layer (:out-object result) :provenance #{token})))
 
-(deftest apply-layered-carries-scoped-operator-provenance
+(deftest apply-layered-carries-explicit-operator-provenance
   (testing "scope metadata on the procedure contributes provenance, not branches"
     (let [{:keys [net proc]} (prov-arith/+ net/empty-net)
           proc-value (layered-runtime/materialize-layered-cell-value net proc)
-          scoped-proc-id (new-node-id)
+          annotated-proc-id (new-node-id)
           token {:provenance/type :lexical-access
                  :lookup/key :test/operator
                  :scope/source :child
                  :scope/chain [:root :child]}
-          scoped-proc (scope-source/scope-value :child
-                                                nil
-                                                [:root :child]
-                                                proc-value
-                                                #{token})
-          n0 (nb/install-cell net scoped-proc-id scoped-proc scoped-proc)
-          result (run-base-only-application n0 scoped-proc-id 4 5)]
+          annotated-proc (-> (obj/empty-compound-object)
+                          (nb/add-named-cell :base (obj/slot-value proc-value :base))
+                          (nb/add-named-cell :provenance #{token}))
+          n0 (nb/install-cell net annotated-proc-id annotated-proc annotated-proc)
+          result (run-base-only-application n0 annotated-proc-id 4 5)]
       (assert-layer (:out-object result) :base 9)
       (assert-layer (:out-object result) :provenance #{token})
       (assert-missing-layer (:out-object result) :scope/source))))

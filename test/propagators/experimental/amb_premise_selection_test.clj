@@ -7,7 +7,6 @@
             [propagators.compiler-2.cps-core :as compiler]
             [propagators.core :as core]
             [propagators.datastructures.compound-object :as obj]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.datastructures.tms :as tms]
             [propagators.experimental.amb.contracts :as contracts]
             [propagators.experimental.amb.observation :as observation]
@@ -55,7 +54,7 @@
         restored (change-premise retracted output 2 true)
         base (fn [network]
                (-> (net/network-cell-strongest network output)
-                   scope-source/unwrap tms/distributed-base-value))
+                   tms/distributed-base-value))
         keys-of (fn [network]
                   (set (keys (tms/distributed-slots (net/network-cell-content network output)))))]
     (is (= :completed (:status run)))

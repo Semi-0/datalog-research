@@ -13,7 +13,6 @@
             [propagators.compiler-common.core :as common]
             [propagators.datastructures.compound-object :as obj]
             [propagators.datastructures.dependency :as dependency]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.gur :as gur]
             [propagators.ids :as ids]
             [propagators.network :as net]
@@ -41,9 +40,6 @@
 (defn- semantic-value [network id]
   (loop [v (strongest network id)]
     (cond
-      (scope-source/scope-value? v)
-      (recur (scope-source/base-value v))
-
       (dependency/dependency-value? v)
       (recur (dependency/base-value v))
 

@@ -5,13 +5,11 @@
             [propagators.cells.value :as value]
             [propagators.datastructures.compound-object :as obj]
             [propagators.datastructures.named-network :as named]
-            [propagators.datastructures.scope-source :as scope-source]
             [propagators.ids :as ids]
             [propagators.layered.dispatcher :as dispatcher]
             [propagators.message :as message]
             [propagators.network :as net]
             [propagators.network-builder :as nb]
-            [propagators.propagator :as prop]
             [propagators.runner :as runner]))
 
 (defn- layer-object-net
@@ -41,18 +39,11 @@
                            #{})
                          provenance))))))
 
-(defn- normalize-layered-value
-  [v]
-  (let [scoped? (scope-source/scope-value? v)
-        base (if scoped? (scope-source/base-value v) v)
-        layered-value (cond
-                        (named/named-network? base) base
-                        (value/nothing? base) (net/net-with-dict net/empty-net
-                                                               {:slot-index {}})
-                        :else (layer-object-net {:base base}))]
-    (if scoped?
-      (add-provenance layered-value (scope-source/dependencies v))
-      layered-value)))
+(defn- normalize-layered-value [v]
+  (cond
+    (named/named-network? v) v
+    (value/nothing? v) (obj/empty-compound-object)
+    :else (layer-object-net {:base v})))
 
 (defn- layer-values-from-object
   [v]
@@ -125,19 +116,14 @@
              (runner/run-network slot-prop-ids n2))]
         (strongest-or-nothing materialized-net object-id)))))
 
-(defn- materialize-procedure
-  [outer-net proc-id]
-  (let [raw-value (strongest-or-nothing outer-net proc-id)
-        scoped? (scope-source/scope-value? raw-value)
-        proc-value (if scoped?
-                     (scope-source/base-value raw-value)
-                     (materialize-layered-cell-value outer-net proc-id))]
-    {:value proc-value
-     :layer-values (layer-values-from-object proc-value)
-     :operator-provenance (if scoped?
-                            (scope-source/dependencies raw-value)
-                            #{})}))
-
+(defn- materialize-procedure [outer-net proc-id]
+  (let [procedure (materialize-layered-cell-value outer-net proc-id)
+        layers (layer-values-from-object procedure)
+        ;; A set is evidence about the operator. A procedure computes the layer.
+        evidence (:provenance layers)]
+    {:value procedure
+     :layer-values (if (set? evidence) (dissoc layers :provenance) layers)
+     :operator-provenance (if (set? evidence) evidence #{})}))
 
 (defn prepare [network ports]
   (let [{:keys [operator-id argument-ids output-id]} ports
@@ -152,42 +138,29 @@
                        (materialize-layered-cell-value network id))))
               argument-ids)]
     {:ports (assoc ports :previous-output-id previous-id)
+     :operator-provenance (:operator-provenance procedure)
      :cell-specs specifications :procedures (:layer-values procedure)}))
 
-(defn- scope-dependencies [network ids]
-  (reduce (fn [dependencies id]
-            (let [datum (strongest-or-nothing network id)]
-              (if (scope-source/scope-value? datum)
-                (set/union dependencies (scope-source/dependencies datum))
-                dependencies)))
-          #{} ids))
-
-(defn scope-publication [ports]
-  (fn [patches _inputs _outputs network]
-    (let [dependencies (scope-dependencies
-                        network (into [(:operator-id ports)] (:argument-ids ports)))]
-      (if (empty? dependencies)
-        patches
-        (mapv (fn [patch]
-                (if (message/message? patch)
-                  (update patch :value
-                          (fn [datum]
-                            (add-provenance (normalize-layered-value datum)
-                                            dependencies)))
-                  patch))
-              patches)))))
+(defn- publish-provenance [patches evidence]
+  (if (empty? evidence)
+    patches
+    (mapv (fn [patch]
+            (if (message/message? patch)
+              (update patch :value #(add-provenance (normalize-layered-value %) evidence))
+              patch))
+          patches)))
 
 (defn activation [operator-id arguments output-id]
   (let [ports {:operator-id operator-id :argument-ids (vec arguments)
                :output-id output-id}]
-    (prop/compose-activation
-     (fn [_inputs _outputs network]
-       (let [procedure (strongest-or-nothing network operator-id)]
-         (if (value/nothing? procedure)
-           []
-           (let [prepared (prepare network ports)
-                 app (dispatcher/build prepared)
-                 after (application/run-reduced-application app)
-                 result-id (:reduced-out-id app)]
-             (application/diff-reduced-output network after result-id output-id)))))
-     (scope-publication ports))))
+    (fn [_inputs _outputs network]
+      (let [procedure (strongest-or-nothing network operator-id)]
+        (if (value/nothing? procedure)
+          []
+          (let [prepared (prepare network ports)
+                app (dispatcher/build prepared)
+                after (application/run-reduced-application app)
+                result-id (:reduced-out-id app)]
+            (publish-provenance
+             (application/diff-reduced-output network after result-id output-id)
+             (:operator-provenance prepared))))))))
