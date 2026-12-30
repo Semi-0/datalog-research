@@ -30,10 +30,30 @@
     {:task-queue/seen (conj (seen-set q) node-id)
      :task-queue/q (conj (fifo q) node-id)}))
 
+(defn- compare-node-ids [a b]
+  ;; UUID text sorts by unsigned halves. UUID.compareTo uses signed halves.
+  (let [^java.util.UUID x (:uuid a)
+        ^java.util.UUID y (:uuid b)
+        high (Long/compareUnsigned (.getMostSignificantBits x)
+                                   (.getMostSignificantBits y))]
+    (if (zero? high)
+      (Long/compareUnsigned (.getLeastSignificantBits x)
+                            (.getLeastSignificantBits y))
+      high)))
+
+(defn- plain-node-id? [x]
+  (and (instance? propagators.ids.NodeId x)
+       (= 1 (count x))
+       (instance? java.util.UUID (:uuid x))))
+
 (defn enqueue-all [q node-ids]
-  (reduce enqueue q (if (set? node-ids)
-                      (sort-by pr-str node-ids)
-                      node-ids)))
+  (reduce enqueue q
+          (cond
+            (not (set? node-ids)) node-ids
+            (< (count node-ids) 2) node-ids
+            (every? plain-node-id? node-ids) (sort compare-node-ids node-ids)
+            ;; Structural IDs can have different record tags or extra fields.
+            :else (sort-by pr-str node-ids))))
 
 (defn merge-queues
   "Enqueue every node-id from `b` into `a` (FIFO order preserved; `a` drains first)."

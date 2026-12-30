@@ -32,6 +32,18 @@
   (is (support/support? #{}))
   (is (thrown? clojure.lang.ExceptionInfo (support/join [a1]))))
 
+(deftest premise-fields-match-the-exact-key-contract
+  (let [missing (dissoc a1 :timestamp)
+        alias (into (sorted-map-by #(compare (name %1) (name %2)))
+                    (assoc missing :other/timestamp 1))]
+    (doseq [valid [a2 (assoc a1 :timestamp nil) (into (sorted-map) a1)]]
+      (is (support/entry? valid))
+      (is (s/valid? ::support/premise valid)))
+    (doseq [invalid [nil [] missing (assoc missing :other 1) alias
+                     (assoc a1 :extra nil) (assoc a1 :premises-status nil)]]
+      (is (not (support/entry? invalid)))
+      (is (not (s/valid? ::support/premise invalid))))))
+
 (deftest timestamp-aware-set-order
   (let [a2-active (premise :A 2 :active)
         b2 (premise :B 2 :active)]

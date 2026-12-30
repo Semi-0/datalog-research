@@ -70,17 +70,27 @@
     (when-not (value/contradiction? collection-net)
       (net/network-dict-entry collection-net slot-key))))
 
+(defn- missing-keyword-slot? [collection k]
+  ;; A network can itself be a plain map. Its slots live in :dict.
+  (and (keyword? k)
+       (or (and (vector? collection) (not= k :count))
+           (and (or (instance? clojure.lang.PersistentArrayMap collection)
+                    (instance? clojure.lang.PersistentHashMap collection))
+                (not (contains? collection k))
+                (not (net/net? collection))))))
+
+(defn- read-slot [collection slot-key read-cell]
+  (when-not (missing-keyword-slot? collection slot-key)
+    (let [collection-net (compound-object collection)]
+      (when-not (value/contradiction? collection-net)
+        (when-let [id (net/network-dict-entry collection-net slot-key)]
+          (read-cell collection-net id))))))
+
 (defn slot-strongest [collection slot-key]
-  (let [collection-net (compound-object collection)]
-    (when-not (value/contradiction? collection-net)
-      (when-let [id (slot-cell-id collection-net slot-key)]
-        (net/network-cell-strongest collection-net id)))))
+  (read-slot collection slot-key net/network-cell-strongest))
 
 (defn slot-content [collection slot-key]
-  (let [collection-net (compound-object collection)]
-    (when-not (value/contradiction? collection-net)
-      (when-let [id (slot-cell-id collection-net slot-key)]
-        (net/network-cell-content collection-net id)))))
+  (read-slot collection slot-key net/network-cell-content))
 
 (def slot-value slot-strongest)
 

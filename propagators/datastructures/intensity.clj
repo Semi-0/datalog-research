@@ -5,7 +5,16 @@
   `:intensity` layers. Merge content is either one intensity value or a vector
   of intensity values; strongest picks the highest intensity candidate."
   (:require [propagators.cells.value :as value]
-            [propagators.datastructures.compound-object :as obj]))
+            [propagators.datastructures.compound-object :as obj]
+            [propagators.network :as net]))
+
+(defn install
+  "Enable intensity candidate merging and strongest selection in this network."
+  [network]
+  (net/assoc-net-dict-entry network ::enabled? true))
+
+(defn installed? [network]
+  (true? (net/network-dict-entry network ::enabled?)))
 
 (def base-layer :base)
 (def intensity-layer :intensity)

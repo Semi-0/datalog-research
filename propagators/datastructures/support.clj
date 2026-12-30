@@ -9,14 +9,23 @@
 (s/def ::source ids/node-id?)
 (s/def ::timestamp any?)
 (s/def ::premises-status #{:active :retracted})
+(defn- premise-fields? [x]
+  (and (= 3 (count x))
+       ;; A sorted map's comparator may equate distinct keys.
+       (if (sorted? x)
+         (every? #{:source :timestamp :premises-status} (keys x))
+         (and (contains? x :source)
+              (contains? x :timestamp)
+              (contains? x :premises-status)))))
+
 (s/def ::premise
   (s/and (s/keys :req-un [::source ::timestamp ::premises-status])
-         #(= #{:source :timestamp :premises-status} (set (keys %)))))
+         premise-fields?))
 (s/def ::support (s/coll-of ::premise :kind set?))
 
 (defn entry? [x]
   (and (map? x)
-       (= #{:source :timestamp :premises-status} (set (keys x)))
+       (premise-fields? x)
        (ids/node-id? (:source x))
        (contains? #{:active :retracted} (:premises-status x))))
 

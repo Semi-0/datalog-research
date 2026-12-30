@@ -3,11 +3,27 @@
             [propagators.experimental.runner.compound-chain :as chain]
             [propagators.graph :as graph]
             [propagators.helpers.task-queue :as tq]
+            [propagators.ids :as ids]
             [propagators.network :as net]
             [propagators.network-builder :as nb]
             [propagators.propagator :as prop]
             [propagators.relationship :as relationship]
             [propagators.runner :as runner]))
+
+(deftest queue-preserves-printed-order-without-printing-node-ids
+  (let [id (fn [hi lo] (ids/->NodeId (java.util.UUID. hi lo)))
+        a (id 0 0) b (id 0 Long/MIN_VALUE) c (id Long/MIN_VALUE 0)
+        d (id -1 -1)
+        batch #{a b c d (id 0 Long/MAX_VALUE) (id Long/MAX_VALUE 0)}
+        expected (sort-by pr-str batch)
+        mixed (conj batch (into {} a) (assoc b :tag 1))
+        order #(vec (:task-queue/q (tq/into-queue %)))]
+    (with-redefs [pr-str (fn [& _] (throw (AssertionError. "printed a node ID")))]
+      (is (= expected (order batch)))
+      (is (= [d a b] (order [d a d b])))
+      (is (= [c] (order #{c})))
+      (is (= [] (order #{}))))
+    (is (= (sort-by pr-str mixed) (order mixed)))))
 
 (defn- completed
   [execution]

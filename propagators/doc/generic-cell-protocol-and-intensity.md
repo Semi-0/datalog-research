@@ -28,10 +28,8 @@ inside the same network:
 `cell-merge` and `strongest-value` first try those network-local generics. If no
 method matches, they fall back to the built-in merge/strongest behavior.
 
-Intensity is the first protocol extension. It is not implemented as a special
-merge multimethod case. It is an ordinary layered value with `:base` and
-`:intensity` slots, and the protocol generics know how to merge and select that
-data.
+Intensity is an optional network-local protocol for layered values with
+`:base` and `:intensity` slots. See [Intensity Protocol](#intensity-protocol).
 
 ## Generic Procedure Shape
 
@@ -160,37 +158,9 @@ The public operations are protocol-aware:
 (merge/strongest-value content network)
 ```
 
-They consult the network dict:
-
-```clojure
-(net/network-dict-entry network :cell/merge-generic)
-(net/network-dict-entry network :cell/strongest-generic)
-```
-
-If the generic application returns `the-nothing`, that means no protocol method
-handled the input, so the public operation falls back to built-in behavior. A
-handled protocol result is wrapped internally so even unusable values, vectors,
-or named-network-like values can pass through the generic `select-one` reducer
-without being mistaken for no match.
-
-Install the protocol generics:
-
-```clojure
-(compile/install-and-run network
-                         (protocol/install-cell-protocol))
-```
-
-Extend them like any other generic procedure:
-
-```clojure
-(protocol/define-merge-handler
-  (generic/match-cells-pred #(= :left %) #(= :right %))
-  (generic/handler-closure (fn [_content _update] :merged)))
-
-(protocol/define-strongest-handler
-  (generic/match-cells-pred vector?)
-  (generic/handler-closure first))
-```
+The cell protocol tries its standard handlers and then any explicitly
+enabled intensity selection. A handled result can itself be a contradiction.
+Unmatched input continues through the built-in operations.
 
 ## Intensity Values
 
@@ -226,13 +196,16 @@ until its own strongest protocol selects the highest intensity.
 
 ## Intensity Protocol
 
-Install intensity methods after installing the cell protocol:
+Enable intensity selection on the network before its first update. With
+`intensity` bound to `propagators.datastructures.intensity`, use the returned network
+for both merge and strongest reads.
 
 ```clojure
-(-> network
-    (compile/install-and-run (protocol/install-cell-protocol))
-    (compile/install-and-run (protocol/install-intensity-protocol)))
+(def ranked-network (intensity/install network))
 ```
+
+Other networks skip intensity detection. Constructing a tagged value or
+installing an arithmetic layer leaves this choice unchanged.
 
 The merge method matches:
 

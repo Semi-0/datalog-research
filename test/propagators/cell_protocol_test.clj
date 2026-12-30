@@ -1,10 +1,12 @@
 (ns propagators.cell-protocol-test
   (:require [clojure.test :refer [deftest is testing]]
             [propagators.cells.cell :as cell]
+            [propagators.cells.cell-protocol :as protocol]
             [propagators.cells.merge :as merge]
             [propagators.cells.value :as value]
             [propagators.core :as core]
             [propagators.datastructures.compound-object :as obj]
+            [propagators.datastructures.compound-object.core :as compound]
             [propagators.datastructures.compound-information :as information]
             [propagators.datastructures.dependency :as dependency]
             [propagators.stdlib.source-publication :as publication]
@@ -61,9 +63,39 @@
     (is (= 4 (datum/layer-value source-selected :base)))
     (is (= 9 (tms/distributed-base-value tms-selected)))))
 
+(deftest missing-host-slots-skip-compound-construction
+  (let [fail (fn [_] (throw (AssertionError. "materialized a missing slot")))
+        large (zipmap (range 20) (range 20))
+        tagged (dependency/dependency-value 42 #{:sensor})]
+    (with-redefs [compound/map-compound-object fail
+                  compound/vector-compound-object fail]
+      (doseq [x [{:a 1} large [1 2]]
+              k [:base :dependency/sources :intensity]]
+        (is (nil? (obj/slot-strongest x k)))
+        (is (nil? (obj/slot-content x k))))
+      (is (= 42 (obj/slot-value (into {} tagged) :base)))
+      (is (= #{:sensor} (dependency/sources tagged))))
+    (is (= 2 (obj/slot-value [1 2] :count)))
+    (is (= 1 (obj/slot-content [1 2] 0)))
+    (is (false? (obj/slot-value {:enabled false} :enabled)))
+    (is (dependency/dependency-value? {:base 42 :dependency/sources #{:sensor}}))))
+
+(deftest intensity-is-local-to-the-installed-network
+  (let [plain net/empty-net
+        enabled (intensity/install plain)
+        low (intensity-update 1 :low)
+        high (intensity-update 10 :high)]
+    (is (= enabled (intensity/install enabled)))
+    (is (protocol/handled? (protocol/try-cell-merge enabled low high)))
+    (is (protocol/handled? (protocol/try-cell-strongest enabled [low high])))
+    (with-redefs [intensity/intensity-value? (fn [_] (throw (AssertionError. "implicit intensity probe")))
+                  intensity/intensity-content? (fn [_] (throw (AssertionError. "implicit intensity probe")))]
+      (is (nil? (protocol/try-cell-merge plain low high)))
+      (is (nil? (protocol/try-cell-strongest plain [low high]))))))
+
 (deftest intensity-protocol-merges-and-selects-highest-intensity
   (testing "nothing plus one tagged update keeps a layered intensity value"
-    (let [n net/empty-net
+    (let [n (intensity/install net/empty-net)
           content (merge-into n value/nothing 1 :a)]
       (is (intensity/intensity-value? content))
       (is (= :a (selected-base content)))
@@ -71,28 +103,28 @@
       (is (= :a (selected-base (merge/strongest-value content n))))))
 
   (testing "higher intensity replaces lower strongest"
-    (let [n net/empty-net
+    (let [n (intensity/install net/empty-net)
           low (merge-into n value/nothing 1 :low)
           high (merge-into n low 10 :high)]
       (is (= :high (selected-base (merge/strongest-value high n))))
       (is (= 10 (selected-intensity (merge/strongest-value high n))))))
 
   (testing "lower intensity after higher does not replace strongest"
-    (let [n net/empty-net
+    (let [n (intensity/install net/empty-net)
           high (merge-into n value/nothing 10 :high)
           low (merge-into n high 1 :low)]
       (is (= :high (selected-base (merge/strongest-value low n))))
       (is (= 10 (selected-intensity (merge/strongest-value low n))))))
 
   (testing "same intensity same value is idempotent"
-    (let [n net/empty-net
+    (let [n (intensity/install net/empty-net)
           first-content (merge-into n value/nothing 5 :same)
           second-content (merge-into n first-content 5 :same)]
       (is (= :same (selected-base second-content)))
       (is (= :same (selected-base (merge/strongest-value second-content n))))))
 
   (testing "same intensity conflicting value contradicts when selected"
-    (let [n net/empty-net
+    (let [n (intensity/install net/empty-net)
           first-content (merge-into n value/nothing 5 :left)
           second-content (merge-into n first-content 5 :right)]
       (is (intensity/intensity-content? second-content))
@@ -226,7 +258,7 @@
   (testing "higher intensity update wakes downstream"
     (let [source-id (new-node-id)
           out-id (new-node-id)
-          n0 (-> net/empty-net
+          n0 (-> (intensity/install net/empty-net)
                  (nb/install-cell source-id)
                  (nb/install-cell out-id))
           [sync-prop n1] ((stdlib-prop/id source-id out-id) n0)
@@ -244,7 +276,7 @@
   (testing "lower intensity update does not wake downstream"
     (let [source-id (new-node-id)
           out-id (new-node-id)
-          n0 (-> net/empty-net
+          n0 (-> (intensity/install net/empty-net)
                  (nb/install-cell source-id)
                  (nb/install-cell out-id))
           [_sync-prop n1] ((stdlib-prop/id source-id out-id) n0)

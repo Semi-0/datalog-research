@@ -69,7 +69,7 @@ side carrying an error layer (`error-layer/merge-contradictions`); a **semantic 
 from `compound-information/semantic-kind` (`:support-collection`,
 `:membership-collection`, `:distributed-tms`); the fallback protocol in
 `propagators/cells/cell_protocol.clj` (`try-cell-merge`, currently for dependency
-and intensity content); then `built-in-cell-merge`. Any `Throwable` from
+and opt-in intensity content); then `built-in-cell-merge`. Any `Throwable` from
 the merge becomes an explained contradiction (`propagators/cells/merge_failure.clj`),
 so merging is total. Justification and retraction live in the support-carrying domains:
 `propagators/datastructures/support.clj` is the support preorder, `support_collection.clj`

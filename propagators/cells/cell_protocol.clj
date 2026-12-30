@@ -1,5 +1,5 @@
 (ns propagators.cells.cell-protocol
-  "Fallback partial-information handlers for dependency, scope, and intensity.
+  "Fallback partial-information handlers for dependency and opt-in intensity.
   Semantic domains dispatch once through cells.merge before reaching this layer."
   (:require [propagators.cells.value :as value]
             [propagators.datastructures.dependency :as dependency]
@@ -49,10 +49,12 @@
 
 (defn try-cell-merge
   "Try fallback partial-information handlers. Semantic domains are owned by cells.merge."
-  [_network content update]
+  [network content update]
   (or (direct-dependency-merge content update)
-      (direct-intensity-merge content update)))
+      (when (intensity/installed? network)
+        (direct-intensity-merge content update))))
 
-(defn try-cell-strongest [_network content]
+(defn try-cell-strongest [network content]
   (or (direct-dependency-strongest content)
-      (direct-intensity-strongest content)))
+      (when (intensity/installed? network)
+        (direct-intensity-strongest content))))
