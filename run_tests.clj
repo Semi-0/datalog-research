@@ -17,6 +17,7 @@
     propagators.bool4-test
     propagators.error-layer-test
     propagators.cell-protocol-test
+    propagators.derived-id-test
     propagators.combinator-test
     propagators.compile-2-test
     propagators.compiler-2-application-runtime-test

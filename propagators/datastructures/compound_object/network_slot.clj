@@ -254,20 +254,20 @@
               ;; A supported leaf does not make an existing structural owner
               ;; membership evidence. Keep its canonical accessor connections;
               ;; they carry the leaf's content without wrapping the cons topology.
-              (and (membership/content? (net/network-cell-content parent-net parent-id))
-                   (not (compound-merge/accessor-network?
-                         (net/network-cell-content parent-net collection-id)))))
-        (@guarded inputs outputs parent-net)
-        (let [collection-net (-> parent-net
-                                 (net/network-cell-strongest collection-id)
-                                 compound-merge/as-accessor-network)]
-          (if (value/contradiction? collection-net)
-            [(message collection-id value/contradiction)]
-            (network-slot-messages collection-id
-                                   slot-key
-                                   parent-id
-                                   parent-net
-                                   collection-net))))))))
+                (and (membership/content? (net/network-cell-content parent-net parent-id))
+                     (not (compound-merge/accessor-network?
+                           (net/network-cell-content parent-net collection-id)))))
+          (@guarded inputs outputs parent-net)
+          (let [collection-net (-> parent-net
+                                   (net/network-cell-strongest collection-id)
+                                   compound-merge/as-accessor-network)]
+            (if (value/contradiction? collection-net)
+              [(message collection-id value/contradiction)]
+              (network-slot-messages collection-id
+                                     slot-key
+                                     parent-id
+                                     parent-net
+                                     collection-net))))))))
 
 (defn p:network-slot
   [slot-key parent-id collection-id]
@@ -299,7 +299,7 @@
   retain the general live accessor behavior by declaring `fallback-id`."
   [network slot-key collection-id fallback-id]
   (if-let [cell-id (when-not (supported-slot/supported-owner? network collection-id)
-                    (existing-slot-cell-id network slot-key collection-id fallback-id))]
+                     (existing-slot-cell-id network slot-key collection-id fallback-id))]
     [cell-id [] network]
     (let [network* (nb/ensure-cell network fallback-id)
           [prop-id network'] ((prop/construct-propagator

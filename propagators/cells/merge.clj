@@ -127,14 +127,14 @@
     (or
      (semantic-merge-kind content update)
      (cond
-      (reducer/reducer-subnet? update) :reducer-subnet
-      (or (reducer-cell/reducer-cell? content)
-          (reducer-cell/reducer-cell? update)) :reducer-cell
-      (or (closure-value? content)
-          (closure-value? update)) :closure
-      (evidence/evidence-set? update) :named-network
-      (named/named-network? update) :named-network
-      :else :default))))
+       (reducer/reducer-subnet? update) :reducer-subnet
+       (or (reducer-cell/reducer-cell? content)
+           (reducer-cell/reducer-cell? update)) :reducer-cell
+       (or (closure-value? content)
+           (closure-value? update)) :closure
+       (evidence/evidence-set? update) :named-network
+       (named/named-network? update) :named-network
+       :else :default))))
 
 (defn- preserve-contradiction
   [content update merge-fn]
@@ -305,12 +305,12 @@
     (or
      (semantic-kind x)
      (cond
-      (evidence/evidence-set? x) :named-network-evidence
-      (cell/cell? x) :cell
-      (reducer/reducer-subnet? x) :reducer-subnet
-      (reducer-cell/reducer-cell? x) :reducer-cell
-      (named/named-network? x) :named-network
-      :else :content))))
+       (evidence/evidence-set? x) :named-network-evidence
+       (cell/cell? x) :cell
+       (reducer/reducer-subnet? x) :reducer-subnet
+       (reducer-cell/reducer-cell? x) :reducer-cell
+       (named/named-network? x) :named-network
+       :else :content))))
 
 (defmethod built-in-strongest-value :distributed-tms
   [content _network]
