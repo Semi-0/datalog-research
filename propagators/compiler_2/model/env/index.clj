@@ -107,7 +107,7 @@
                     parent (or (:parent-id frame) (get runtime [:frame frame-id :parent-id]))]
                 (cond
                   ;; A predeclared local shadows its parent before its slot arrives.
-                  (and source (contains? (:locals (net/network-cell-strongest network source)) sym))
+                  (and source (contains? (:locals (net/network-cell-content network source)) sym))
                   {:status :pending}
                   parent (recur parent (conj seen frame-id))
                   (or frame source) {:status :missing}
