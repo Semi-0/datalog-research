@@ -1,6 +1,7 @@
 (ns propagators.runner
   "Continuation-constructed propagation runner."
   (:require [propagators.combinator :as combinator]
+            [propagators.datastructures.compound-object.merge :as accessor]
             [propagators.datastructures.compound-object.patch :as compound-patch]
             [propagators.graph :as graph]
             [propagators.helpers.task-queue :as tq]
@@ -126,9 +127,10 @@
                     {:status :failed
                      :error error
                      :network @last-network}))))]
-      (trampoline bounce
-                  {:network network
-                   :tasks (tq/into-queue tasks)}))))
+      (accessor/with-accessor-ids
+        #(trampoline bounce
+                     {:network network
+                      :tasks (tq/into-queue tasks)})))))
 
 (defn completed-network
   "Return the completed network or throw the runner failure."

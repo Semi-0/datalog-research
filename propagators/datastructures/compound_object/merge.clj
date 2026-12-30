@@ -120,11 +120,46 @@
 
     :else value/contradiction))
 
-(defn- stable-node-id
+(defn- derive-node-id
   [parts]
   (ids/->NodeId
    (java.util.UUID/nameUUIDFromBytes
     (.getBytes (pr-str (into [:compound-object/accessor] parts)) "UTF-8"))))
+
+(def ^:dynamic ^:private *accessor-ids* nil)
+
+(defn with-accessor-ids
+  "Share only derived IDs across nested runs. Never retain cells or worlds."
+  [run]
+  (if *accessor-ids*
+    (run)
+    (binding [*accessor-ids*
+              (proxy [java.util.LinkedHashMap] [16 0.75 true]
+                (removeEldestEntry [_] (> (.size this) 4096)))]
+      (run))))
+
+(defn- reusable-id? [parts]
+  ;; Equality need not imply identical printed bytes for arbitrary slot keys.
+  (let [slot (nth parts 1)
+        parent (nth parts 2 nil)]
+    (and (or (keyword? slot) (and (symbol? slot) (nil? (meta slot))))
+         (or (nil? parent)
+             (and (instance? propagators.ids.NodeId parent)
+                  (= 1 (count parent))
+                  (nil? (meta parent))
+                  (instance? java.util.UUID (:uuid parent))))
+         (nil? *print-length*) (nil? *print-level*)
+         (not *print-dup*) (not *print-meta*) *print-namespace-maps*)))
+
+(defn- stable-node-id [parts]
+  (let [^java.util.Map cache *accessor-ids*]
+    (if (and cache (reusable-id? parts))
+      (locking cache
+        (or (.get cache parts)
+            (let [id (derive-node-id parts)]
+              (.put cache parts id)
+              id)))
+      (derive-node-id parts))))
 
 (defn- canonical-cell-key
   [slot-key]

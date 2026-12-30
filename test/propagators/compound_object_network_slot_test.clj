@@ -4,6 +4,7 @@
             [propagators.cells.value :as value]
             [propagators.core :as core]
             [propagators.datastructures.compound-object :as obj]
+            [propagators.datastructures.compound-object.merge :as accessor]
             [propagators.datastructures.compound-object.patch :as compound-patch]
             [propagators.datastructures.compound-object.network-slot :as network-slot]
             [propagators.datastructures.named-network :as named]
@@ -14,6 +15,34 @@
             [propagators.network-builder :as nb]
             [propagators.propagator :as prop]
             [propagators.scoped-address :as scoped]))
+
+(deftest accessor-ids-are-local-to-the-run-and-preserve-derivation
+  (let [p (new-node-id)
+        other (new-node-id)
+        id #(accessor/accessor-avatar-id % p)
+        expected (id 'x)
+        left (array-map :a 1 :b 2)
+        right (array-map :b 2 :a 1)
+        raw-left (id left)
+        raw-right (id right)]
+    (is (= left right))
+    (is (not= raw-left raw-right))
+    (accessor/with-accessor-ids
+      (fn []
+        (let [first-id (id 'x)]
+          (is (= expected first-id))
+          (is (identical? first-id (accessor/with-accessor-ids #(id 'x))))
+          (is (not= first-id (accessor/accessor-avatar-id 'x other)))
+          (is (not= first-id (id :x)))
+          (is (= raw-left (id left)))
+          (is (= raw-right (id right)))
+          (doseq [i (range 4097)] (id (symbol (str "slot-" i))))
+          (is (not (identical? first-id (id 'x))))
+          (is (= first-id (id 'x))))))
+    (let [a (accessor/with-accessor-ids #(id :x))
+          b (accessor/with-accessor-ids #(id :x))]
+      (is (= a b))
+      (is (not (identical? a b))))))
 
 (defn- prop-count
   [n]
