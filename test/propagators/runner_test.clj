@@ -102,3 +102,24 @@
            (net/network-cell-value final-network (:output built))))
     (is (= (net/net-relationship settled)
            (net/net-relationship final-network)))))
+
+(deftest shared-ports-retain-positional-arguments-and-reverse-links
+  (let [[a b p] (repeatedly 3 ids/new-node-id)
+        inputs [a b a] outputs [b a]
+        install (prop/construct-propagator p 'ports (fn [ins outs _] [ins outs]) inputs outputs)
+        base (nb/install-cells [a b])
+        [_ wired] (install base)
+        activate (prop/prop-f (net/network-env-lookup wired p))]
+    (is (= [inputs outputs] (activate nil nil wired)))
+    (is (= (graph/node #{a b} #{a b}) (graph/get-node (net/net-graph wired) p)))
+    (doseq [id [a b]]
+      (is (= (graph/node #{p} #{p}) (graph/get-node (net/net-graph wired) id)))
+      (is (= (graph/blank-node) (graph/get-node (net/net-graph base) id))))
+    (is (= (net/net-graph wired) (net/net-graph (second (install wired)))))))
+
+(deftest warmed-runner-observes-current-var-root
+  (let [g net/empty-net]
+    (is (= g (nb/run-propagators g [])))
+    (with-redefs [runner/run-network (fn [_ n] {:status :completed :network (assoc n ::seen true)})]
+      (is (::seen (nb/run-propagators g []))))
+    (is (= g (nb/run-propagators g [])))))
