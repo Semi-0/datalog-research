@@ -28,7 +28,7 @@
     :name name
     :inputs (vec inputs)
     :outputs (vec outputs)
-     :activate activate}))
+    :activate activate}))
 
 (defn declare-observer [id name sample]
   {:op :network/declare-observer :id id :name name :sample sample})
@@ -47,8 +47,8 @@
 (defn network-declaration?
   [patch]
   (contains? #{:network/declare-cell
-                :network/declare-propagator
-                :network/declare-observer
+               :network/declare-propagator
+               :network/declare-observer
                :network/extend-propagator-outputs
                :network/bind-name :network/watch-bindings}
              (:op patch)))
@@ -92,8 +92,8 @@
     (let [id (:id declaration)
           new? (not (contains? (net/net-env network) id))
           installed (if (contains? declaration :name)
-                       (nb/ensure-cell network id (:name declaration))
-                       (nb/ensure-cell network id))]
+                      (nb/ensure-cell network id (:name declaration))
+                      (nb/ensure-cell network id))]
       [tq/empty-queue
        (relate-introduced installed emitter (if new? [id] []))])
 
@@ -163,37 +163,20 @@
     (message/message? patch) (apply-cell-patch nil patch network)
     :else (throw (ex-info "unknown root network patch" {:patch patch}))))
 
-(defn normalize-activation-return
-  [ret]
+(defn- collect-activation [acc ret]
   (cond
-    (nil? ret)
-    {:messages [] :effects []}
+    (nil? ret) acc
 
-    (and (map? ret)
-         (or (contains? ret :messages)
-             (contains? ret :effects)))
-    {:messages (vec (:messages ret))
-     :effects (vec (:effects ret))}
+    (and (map? ret) (or (contains? ret :messages) (contains? ret :effects)))
+    (-> acc
+        (update :messages into (:messages ret))
+        (update :effects into (:effects ret)))
 
-    (network-declaration? ret)
-    {:messages [] :effects [ret]}
+    (network-declaration? ret) (update acc :effects conj ret)
+    (message/message? ret) (update acc :messages conj ret)
+    (and (map? ret) (contains? ret :op)) (update acc :effects conj ret)
+    (sequential? ret) (reduce collect-activation acc ret)
+    :else (throw (ex-info "unknown activation return" {:return ret}))))
 
-    (message/message? ret)
-    {:messages [ret] :effects []}
-
-    (and (map? ret) (contains? ret :op))
-    {:messages [] :effects [ret]}
-
-    (sequential? ret)
-    (reduce
-     (fn [acc value]
-       (let [{:keys [messages effects]}
-             (normalize-activation-return value)]
-         (-> acc
-             (update :messages into messages)
-             (update :effects into effects))))
-     {:messages [] :effects []}
-     ret)
-
-    :else
-    (throw (ex-info "unknown activation return" {:return ret}))))
+(defn normalize-activation-return [ret]
+  (collect-activation {:messages [] :effects []} ret))

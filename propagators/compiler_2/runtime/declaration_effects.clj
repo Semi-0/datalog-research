@@ -16,25 +16,25 @@
 (defn discard [network]
   (net/net-with-dict network (dissoc (net/net-dict-or-empty network) buffer-key)))
 
+(defrecord DeclarationBuffer [base effects messages message-positions cells cell-names props names values entries frames])
+
 (defn begin [network]
   (let [base (discard network)]
     (net/assoc-net-dict-entry base buffer-key
-                              {:base base :effects [] :messages [] :message-positions {} :cells #{} :cell-names {} :props #{} :names {} :values {}
-                               :entries {} :frames {}})))
+                              (->DeclarationBuffer base [] [] {} #{} {} #{} {} {} {} {}))))
 
 (defn result [network]
   (if-let [buffer (net/network-dict-entry network buffer-key)]
     (select-keys buffer [:effects :messages])
     (throw (ex-info "Declaration result requires a recording compiler view" {}))))
 
-(defn- update-buffer [network f & args]
-  (apply net/update-net-dict-entry network buffer-key f args))
+(defn- update-buffer
+  ([network f] (net/assoc-net-dict-entry network buffer-key (f (net/network-dict-entry network buffer-key))))
+  ([network k id entry] (update-buffer network #(update % k assoc id entry))))
 
 (defn emit-effect [network effect]
   (if-let [{:keys [base cells cell-names props names]} (net/network-dict-entry network buffer-key)]
     (let [{:keys [op id scope name]} effect
-          previous-name (get-in names [scope name]
-                                (get-in (net/network-dict-entry base gur/name-bindings-key) [scope name]))
           known? (case op
                    :network/declare-cell
                    (and (or (contains? cells id) (contains? (net/net-env base) id))
@@ -43,7 +43,8 @@
                                          (cell/cell-name (net/network-env-lookup base id))))))
                    :network/declare-propagator (or (contains? props id) (contains? (net/net-env base) id))
                    :network/declare-observer false
-                   :network/bind-name (= id previous-name)
+                   :network/bind-name (= id (get (get names scope) name
+                                                 (get (get (net/network-dict-entry base gur/name-bindings-key) scope) name)))
                    :network/extend-propagator-outputs false
                    (throw (ex-info "Unsupported compiler declaration effect" {:effect effect})))]
       (if known?
@@ -55,7 +56,7 @@
                              :network/declare-cell
                              (let [declared (update emitted :cells conj id)]
                                (if (contains? effect :name)
-                                 (assoc-in declared [:cell-names id] name)
+                                 (update declared :cell-names assoc id name)
                                  declared))
                              :network/declare-propagator (update emitted :props conj id)
                              :network/declare-observer emitted
@@ -75,11 +76,11 @@
                        (fn [buffer]
                          (let [position (get (:message-positions buffer) id)
                                recorded (if (some? position)
-                                          (assoc-in buffer [:messages position] msg)
+                                          (update buffer :messages assoc position msg)
                                           (-> buffer
-                                              (assoc-in [:message-positions id] (count (:messages buffer)))
+                                              (update :message-positions assoc id (count (:messages buffer)))
                                               (update :messages conj msg)))]
-                           (assoc-in recorded [:values id] candidate))))))
+                           (update recorded :values assoc id candidate))))))
     network))
 
 (defn register-cell [network id]
@@ -92,7 +93,7 @@
                            (gur/declare-cell id)
                            (gur/declare-cell id (cell/cell-name entry))))
             (emit-message (message/message id (cell/cell-content entry)))
-            (update-buffer assoc-in [:entries id] entry))))
+            (update-buffer :entries id entry))))
     network))
 
 (defn register-frame [network id]
@@ -102,7 +103,7 @@
       network
       (let [view (net/assoc-net-dict-entry network env/lexical-topology-key {:frames {id frame}})]
         (update-buffer (reduce emit-effect network (env/lexical-topology-effects view))
-                       assoc-in [:frames id] frame)))
+                       :frames id frame)))
     network))
 
 (defn register-props [network prop-ids]

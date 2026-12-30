@@ -6,6 +6,8 @@
             [propagators.ids :as ids]
             [propagators.network :as net]
             [propagators.network-builder :as nb]
+            [propagators.network-patch :as patch]
+            [propagators.compiler-2.runtime.declaration-effects :as effects]
             [propagators.propagator :as prop]
             [propagators.relationship :as relationship]
             [propagators.runner :as runner]))
@@ -123,3 +125,29 @@
     (with-redefs [runner/run-network (fn [_ n] {:status :completed :network (assoc n ::seen true)})]
       (is (::seen (nb/run-propagators g []))))
     (is (= g (nb/run-propagators g [])))))
+
+(deftest nested-activation-retains-per-channel-order
+  (let [a (patch/declare-cell :a)
+        b (patch/declare-cell :b)
+        x {:id :a :value 1}
+        y {:id :b :value 2}
+        z {:id :b :value 3}]
+    (is (= {:effects [a b a] :messages [x y z x]}
+           (patch/normalize-activation-return
+            [x [a nil (list {:effects (list b) :messages [y z]})] [a x]])))
+    (is (= {:effects [] :messages []}
+           (patch/normalize-activation-return [nil [] {:messages nil}])))
+    (is (thrown? clojure.lang.ExceptionInfo (patch/normalize-activation-return [a [42]])))))
+
+(deftest declaration-buffer-isolates-forks-and-suppresses-duplicates
+  (let [id (ids/new-node-id)
+        first-name (patch/bind-name :scope 'x id)
+        new-name (patch/bind-name :scope 'x (ids/new-node-id))
+        start (effects/begin net/empty-net)
+        bound (effects/emit-effect start first-name)
+        rebound (effects/emit-effect bound new-name)]
+    (is (= [] (:effects (effects/result start))))
+    (is (= [first-name] (:effects (effects/result bound))))
+    (is (identical? bound (effects/emit-effect bound first-name)))
+    (is (= [first-name new-name] (:effects (effects/result rebound))))
+    (is (= net/empty-net (effects/discard rebound)))))
