@@ -1,0 +1,126 @@
+# Deterministic analysis in Lain
+
+Use this tool to ask whether most bytes among productive flat-GUR callbacks come from distinct compiled applications or callbacks sharing a key. This is a narrow diagnosis. A key may be shared across worlds. A repeat is a reason to inspect identity and state, never permission to suppress an activation.
+
+## Replay the example without running search
+
+Use the embedded compiler checkout as the working directory. Java 21 and the compiler classpath are needed. The original analyzer snapshot is available as `fc51375`. Use a fixed analyzer for both inputs.
+
+```bash
+cd "$baseline"
+skill="$HOME/.codex/skills/lain-performance-research"
+export LAIN_CP="${LAIN_CLASSPATH:-$(clojure -Spath -A:test)}"
+java -Xmx4g -XX:ActiveProcessorCount=2 -cp "$LAIN_CP" clojure.main \
+  "$skill/scripts/replay.clj" "$skill/fixtures/qualified.facts.edn" "$skill/fixtures/fusion.facts.edn"
+bash "$skill/scripts/check-replay.sh"
+```
+
+Elsewhere, resolve the equivalent classpath in the compiler checkout, for example with `export LAIN_CP="$(clojure -Spath -A:test)"` if its dependencies and aliases are available. Keep the analyzer checkout fixed for both inputs.
+
+[The replay adapter](../scripts/replay.clj) validates the schema, checks matched pairs and aggregates counts, distinct IDs and byte sums by callable kind. [Lain networks](../scripts/analyze.lain) compute repeated returns, totals, dominant category, saved bytes and which hypothesis to test next. Ties for largest cost favor closures, then operators. The closure-specific recommendation requires closures to exceed the other two categories combined. The analyzer sees only numeric arguments. Replay runs outside the profiled graph.
+
+[The expected output](../fixtures/expected.edn) is a stream of three EDN forms. The check script compares two fresh JVMs against that output, rejects an altered workload and checks an alternate branch with a known 106-byte synthetic trace.
+
+## Capture another revision
+
+Run each capture in a fresh, isolated JVM at the compiler checkout under test. The probe temporarily redefines a private constructor. Do not attach it to a shared editor or live user session. Set a new path outside the checkout for each output.
+
+```bash
+driver="$LAIN_DRIVER"
+out=$(mktemp)
+java -Xmx4g -XX:ActiveProcessorCount=2 -cp "$driver:$LAIN_CP" clojure.main \
+  "$skill/scripts/capture-ddb.clj" >"$out" && echo "$out"
+```
+
+[Capture](../scripts/capture-ddb.clj) uses a prepared four-choice cursor. It verifies the 50-step answer and the final machine against an uninstrumented run. It records the last of three instrumented solves after warmup. Rows are `[callable-kind trace-local-application-id inclusive-thread-bytes]`. The flat application key comes from the live network. IDs are assigned in first-observed order and have meaning only within a trace. Exclude empty callbacks, work outside the constructor hook, setup and final graph size from this interpretation. These callbacks return effects before downstream scheduling in this fixture. Check nesting before adding measurements on another workload.
+
+The pair comparator checks revisions for cleanliness and matches driver, JVM version, answer, workload and boundary. It assumes the checkout supplied the loaded compiler. Verify classpath and heap yourself. A fresh capture can vary due to compilation, allocation and scheduling. Use the paired performance harness for speed or savings claims. Replay is deterministic for fixed artifacts, rules and analyzer revision.
+
+To extend the tool, first write one tiny witness whose answer is known. Capture missing observations at their source. Keep ordering and separate world identity if comparing distinct worlds. Add Lain logic, a counterexample and an expected report, then run against real traces in a separate process. Version the schema if the meaning of an event changes.
+
+## Whole-solve allocation and live heap
+
+From the compiler checkout, use Java 21 and the matching world-search driver.
+The local reference pair is appfull 5669fc5 and driver 5231c03. Run in
+isolated JVMs. The ledger wraps process-wide Vars and counts the owner
+thread. The heap probe forces full GC and is unsuitable for timing.
+
+```bash
+cd "$candidate"
+skill="$HOME/.codex/skills/lain-performance-research"
+driver="$LAIN_DRIVER"
+export PATH="$HOME/.local/opt/java21/bin:$PATH"
+cp_lain="$driver:${LAIN_CLASSPATH:-$(clojure -Spath -A:test)}"
+java -Xms512m -Xmx4g -XX:ActiveProcessorCount=2 -cp "$cp_lain" clojure.main "$skill/scripts/ddb-ledger.clj" > /tmp/solve.edn
+java -cp "$cp_lain" clojure.main "$skill/scripts/read-ledger.clj" "$skill/fixtures/appfull.ledger.edn" /tmp/solve.edn
+java -Xms512m -Xmx4g -XX:ActiveProcessorCount=2 -cp "$cp_lain" clojure.main "$skill/scripts/ddb-live.clj"
+```
+
+The ledger checks the answer and 50 steps. Exclusive bytes include
+uninstrumented descendants. The sum must equal the traced allocation.
+The range column records min and max calls in seven trials. Capture
+varies with the JVM and scheduling. Replay of a frozen file is deterministic.
+Check the graph buckets before blaming no-op writes. The heap script
+advances 8 then 16 cursors sharing the same prepared root. It estimates
+incremental live heap at step boundaries and excludes the shared root.
+GC noise and sampling between steps limit precision. The last released
+estimate uses held minus post-release heap. Avoid inferring peak RSS.
+
+## Locate construction costs
+
+With the same JVM, working directory and classpath as the ledger, run each
+observer separately. These probes are research tools for the prepared
+finite domain fixture. They use private Vars at 5669fc5 and driver 5231c03.
+
+```bash
+for probe in ddb-plans ddb-construction ddb-scale ddb-warm; do
+  java -Xms512m -Xmx4g -XX:ActiveProcessorCount=2 -cp "$cp_lain" clojure.main "$skill/scripts/$probe.clj"
+done
+```
+
+- ddb-plans reports plan index, reflected symbol aliases, calls, preparation
+  bytes and invocation bytes. It checks full machine equality and stable
+  counts across seven samples. Select the median by total allocation.
+- ddb-construction records physical installs, IDs, temporary compiler views,
+  ordered ports and graph versions. Plan numbers are local to the solve.
+  Confirm the alias and body before comparing runs. The graph replay uses
+  precomputed nodes, excluding wiring. The ID replay checks generated values
+  against production for all captured keys. The allocation model uses a 128-character initial buffer as in c4c80be. Its columns are key formatting,
+  text conversion or fallback, UTF-8 bytes, UUID creation, record wrapping,
+  payload length and fallback count. The last two columns are diagnostics.
+  Capture keeps intermediate graphs alive. Never use it to measure live heap.
+- ddb-scale changes the number of ordered alternatives, always requiring
+  the final value. The first four-choice measurement primes the JVM.
+  Distinguish the fixed cost of reached continuations from the slope per
+  additional rejected option. Check installation counts separately.
+- ddb-warm measures reuse on the identical immutable cursor root. This
+  diagnostic holds the finished plans outside the solve. It omits their
+  original construction and changes their lifetime. It says nothing about
+  fresh questions, late redefinition or the safety of a persistent cache.
+
+## Test a post-construction representation
+
+Use the construction probe before proposing a deletion. Its view rows
+distinguish physical installer returns, distinct entries selected by the
+runner, distinct callbacks actually called, and total events. A wrapper
+may call a callback that was never selected directly. Untracked evaluations
+have no matching installer return in the observation window. A zero count
+on this run cannot establish that an edge is dead under later writes.
+
+Run [ddb-compact](../scripts/ddb-compact.clj) from the compiler checkout
+in the isolated JVM used above. Keep ddb-bank.clj beside the script.
+
+```bash
+java -Xms512m -Xmx4g -XX:ActiveProcessorCount=2 -cp "$cp_lain" clojure.main "$skill/scripts/ddb-compact.clj"
+```
+
+Compare plain and packed with the same 14 prepared plans. Fresh includes
+plan construction. Compact and expand separately measure a whole bank.
+The fact rows are in-process and retain opaque activations. The probe
+checks reconstructed values, two semantic trace projections, the machine,
+and a deliberately stale graph-only read after a child replaces an
+activation. A stale result rules out graph-only dispatch in live networks.
+Never use the experimental iterator in production. No global installation
+or compiler modification is needed. Heap estimates use forced GC after
+timing, with independently constructed banks sharing one cursor root.
+Use the larger batch and repeat in fresh JVMs. Report variability.

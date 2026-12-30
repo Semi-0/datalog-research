@@ -1,0 +1,25 @@
+(define repeated-returns
+  (network [returns distinct-keys]
+    (- returns distinct-keys)))
+
+(define callback-bytes
+  (network [closures operators outputs]
+    (+ (+ closures operators) outputs)))
+
+(define largest-cost
+  (network [closures operators outputs]
+    (if (< closures operators)
+        (if (< operators outputs) "outputs" "operators")
+        (if (< closures outputs) "outputs" "closures"))))
+
+(define investigate
+  (network [closures operators outputs returns distinct-keys]
+    (if (< (+ operators outputs) closures)
+        (if (= (repeated-returns returns distinct-keys) 0)
+            "profile-distinct-closure-bodies"
+            "inspect-repeated-closure-keys")
+        "profile-other-callbacks")))
+
+(define saved-bytes
+  (network [before after]
+    (- before after)))

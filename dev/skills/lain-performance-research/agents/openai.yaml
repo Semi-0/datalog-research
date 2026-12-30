@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lain Performance Research"
+  short_description: "Trace and verify Lain network optimizations"
+  default_prompt: "Use $lain-performance-research to measure a Lain bottleneck and test an isolated optimization."

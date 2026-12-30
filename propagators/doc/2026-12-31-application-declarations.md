@@ -1,7 +1,7 @@
 # The cost of reflective application declarations
 
 This follows [the callback study](2026-12-31-activation-cost.md). Compare
-8730333 with d91f9c8 using the same prepared four-choice cursor and world
+fc51375 with 40decd5 using the same prepared four-choice cursor and world
 search driver 5231c03. All MB figures measure cumulative JVM thread
 allocation in decimal units. They do not measure retained graph size.
 
@@ -22,7 +22,7 @@ view. Production shrank by 21 lines. The test adds 22 lines.
 
 ## Where the savings came from
 
-| Measurement | 8730333 | d91f9c8 |
+| Measurement | fc51375 | 40decd5 |
 |---|---:|---:|
 | Productive callbacks, 368, median MB | 45.64 | 43.30 |
 | Compile body, 31, instrumented MB | 33.57 | 31.31 |
@@ -67,7 +67,7 @@ reported five warnings with zero errors. Nine snapshot sizes passed.
 
 The detailed probe counted 10,768 buffer updates costing 5.06 MB exclusive
 of instrumented children. In a separate worktree, fold effects over the
-immutable buffer and publish once per group. Against d91f9c8, the same
+immutable buffer and publish once per group. Against 40decd5, the same
 two-order protocol saved 1.09% of four-choice allocation (124.56 to
 123.16 MB). Search CPU moved −6.56% and +0.36%. Arithmetic closure CPU
 rose in both orders (+23.69% and +1.80%). All 687 focused assertions

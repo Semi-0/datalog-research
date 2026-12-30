@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Compare two local Lain trees. Run trusted code only. Never edit or publish a checkout."""
+import argparse, csv, hashlib, json, os, re, signal, subprocess as sp, sys, tempfile
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+CONFIG = Path.home()/'.config/lain-perf'
+def config(key):
+    path = CONFIG/key
+    return os.environ.get('LAIN_'+key.upper()) or (path.read_text().strip() if path.exists() else '')
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+def snapshot(root):
+    def git(*args):
+        return sp.check_output(['git',*args], cwd=root, text=True).strip()
+    return dict(revision=git('rev-parse','HEAD'), changes=git('status','--porcelain','--','.'))
+
+def lines(root):
+    return sum(len(f.read_bytes().splitlines()) for f in (root/'propagators').rglob('*.clj'))
+
+def suite(logs):
+    found, totals = {}, set()
+    for path in logs:
+        text = path.read_text()
+        totals.add(int(re.search(r'^:shard \d+ \d+ (\d+)',text,re.M)[1]))
+        start = len(found)
+        for ns, body in re.findall(r'(?ms)^Testing (\S+)\n(.*?)(?=^Testing |\Z)',text):
+            m = re.search('^'+re.escape(ns)+r': (\d+) pass, (\d+) fail, (\d+) error',body,re.M)
+            if not m:
+                continue
+            p,f,e = map(int,m.groups())
+            failures = Counter(re.sub(r'__\d+#','__GEN#',x) for x in re.findall(
+                r'^(?:FAIL|ERROR) in [^\n]*(?:\n[^\n]+)*?\n  actual: [^\n]*', body, re.M))
+            require(ns not in found and sum(failures.values()) == f+e, 'Incomplete diagnostics for '+ns)
+            found[ns] = (p,f,e,failures)
+        require(f':complete {len(found)-start}' in text.splitlines(), 'Incomplete shard '+path.name)
+    require(totals == {len(found)} and found, 'Incomplete namespace list')
+    return found
+
+def compare_suites(base, candidate):
+    for ns, (p,_,_,errors) in base.items():
+        require(ns in candidate, 'Missing suite '+ns)
+        require(candidate[ns][0] >= p, 'Fewer passing assertions in '+ns)
+        require(errors == candidate[ns][3], 'Changed failure signatures in '+ns)
+    require(all(not candidate[n][3] for n in candidate.keys()-base.keys()), 'New failing suite')
+
+def verify(path):
+    ls = path.read_text().splitlines()
+    cases = sorted(x for x in ls if x.startswith(':case '))
+    tests = [x for x in ls if x.startswith(':tests ')]
+    require(len(cases)==8 and all(x.split()[2]=='true' for x in cases), 'Incorrect DDB answers')
+    require(len(tests)==7 and all(':fail 0, :error 0' in x for x in tests), 'Focused tests failed')
+    require(any(x.startswith(':negative-control ') and ':observed ' in x for x in ls), 'Missing fork probe')
+    return cases+[next(x for x in ls if x.startswith(':reflection '))]
+
+def benchmark(cmd, trees, out, mode):
+    expected = {'triple':5} if mode=='triple' else {'b1':24,'b3':24,'c1':24,'c3':24,'app':24,'ddb':12}
+    paths = []
+    for order in [(0,1),(1,0)]:
+        with ExitStack() as stack:
+            arms = {}
+            for i in order:
+                path = out/f'{mode}-{order[0]}-{i}.log'
+                err = stack.enter_context(path.with_suffix('.err').open('w'))
+                log = stack.enter_context(path.open('w'))
+                proc = sp.Popen(cmd(mode),cwd=trees[i],text=True,stdin=sp.PIPE,stdout=sp.PIPE,stderr=err)
+                stack.callback(stop,proc)
+                arms[i] = proc,log,path
+            def ready(i):
+                proc, log, _ = arms[i]
+                for line in proc.stdout:
+                    log.write(line)
+                    if line.startswith(':ready '):
+                        return line.strip()
+            j = 0
+            signal.alarm(900)
+            try:
+                for case, count in expected.items():
+                    for n in range(count):
+                        for i in order:
+                            require(ready(i)==f':ready :{case} {n}', 'Mismatched or missing sample')
+                        for i in order[::(-1 if j%2 else 1)]:
+                            proc = arms[i][0]
+                            proc.stdin.write('go\n')
+                            proc.stdin.flush()
+                            # Wait for the measured arm to finish before starting its peer.
+                            for row in proc.stdout:
+                                arms[i][1].write(row)
+                                if row.startswith(':row '):
+                                    require(row.split()[:3]==[':row',':'+case,str(n)], 'Mismatched row')
+                                    break
+                            else:
+                                raise ValueError('Missing measurement')
+                        j += 1
+                for i in (0,1):
+                    require(ready(i) is None and arms[i][0].wait(timeout=30)==0,'Trial failed')
+                    paths.append(str(arms[i][2]))
+            finally:
+                signal.alarm(0)
+    csv_path = out/(mode+'.csv')
+    with csv_path.open('w') as stream:
+        sp.run([sys.executable,HERE/'paired.py',*paths],stdout=stream,check=True)
+    return list(csv.DictReader(csv_path.read_text().splitlines()))
+
+def stop(p):
+    if p.poll() is None:
+        p.kill()
+    p.wait()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('baseline',type=Path)
+    parser.add_argument('candidate',type=Path)
+    parser.add_argument('--full',action='store_true',help='include production tests and first-triple comparison')
+    parser.add_argument('--driver',default=config('driver'))
+    parser.add_argument('--classpath',default=config('classpath'))
+    parser.add_argument('--out',type=Path,help='new output directory')
+    parser.add_argument('--jobs',type=int,default=2,help='concurrent test JVMs, up to 5 GiB each')
+    args = parser.parse_args()
+    require(args.jobs > 0, 'Use a positive number of test jobs')
+    require(args.driver and args.classpath, 'Configure LAIN_DRIVER and LAIN_CLASSPATH')
+    trees = [args.baseline.resolve(),args.candidate.resolve()]
+    require(trees[0] != trees[1], 'Use separate checkouts')
+    driver = Path(args.driver).resolve()
+    require((driver/'search/adapter.clj').exists(), 'Missing world-search driver')
+    require(all((t/'propagators/ids.clj').exists() for t in trees), 'Use compiler checkouts with embedded runtime')
+    out = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix='lain-perf-'))
+    if args.out:
+        out.mkdir(parents=True,exist_ok=False)
+    print(out,flush=True)
+    report = ['# Lain comparison','', 'Full run' if args.full else 'Screening run. Production suite and larger search excluded.','']
+    def note(s):
+        print(s,flush=True)
+        report.append(s)
+        (out/'report.md').write_text('\n'.join(report)+'\n')
+    java = os.environ.get('JAVA_HOME')
+    java = str(Path(java)/'bin/java') if java else 'java'
+    cp = str(driver)+os.pathsep+args.classpath
+    def cmd(mode,*more):
+        heap = '1300m' if mode=='triple' else '5g'
+        path = [HERE/'ddb-ledger.clj'] if mode=='ledger' else [HERE/'workload.clj',mode]
+        return [java,'-Xms512m','-Xmx'+heap,'-XX:ActiveProcessorCount=2','-cp',cp,'clojure.main',*path,*map(str,more)]
+    def run(i,mode,*more):
+        path = out/('-'.join(map(str,(mode,i,*more)))+'.log')
+        with path.open('w') as log, path.with_suffix('.err').open('w') as err:
+            sp.run(cmd(mode,*more),stdout=log,stderr=err,cwd=trees[i],timeout=900,check=True)
+        return path
+    try:
+        version = sp.check_output([java,'-version'],stderr=sp.STDOUT,text=True).splitlines()[0]
+        for root in trees:
+            for entry in args.classpath.split(os.pathsep):
+                path = (root/entry).resolve()
+                if (path/'propagators/ids.clj').exists():
+                    require(path==root, 'Classpath shadows the checkout with '+str(path))
+        before = [snapshot(t) for t in trees+[driver]]
+        manifest = dict(trees=list(map(str,trees+[driver])),sources=before,java=version,
+                        classpath_sha256=hashlib.sha256(cp.encode()).hexdigest())
+        (out/'manifest.json').write_text(json.dumps(manifest,indent=2))
+        note(' → '.join(x['revision'][:10] for x in before[:2])+' with driver '+before[2]['revision'][:10])
+        if any(x['changes'] for x in before):
+            note('Dirty checkout. Review manifest before interpreting results.')
+        delta = lines(trees[1])-lines(trees[0])
+        note(f'Production Clojure lines under propagators changed by {delta:+d}.')
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            if args.full:
+                limits = [0,17,29,40,78,90,104,108,109,1000000]
+                jobs = [[pool.submit(run,i,'suite',lo,hi) for lo,hi in zip(limits,limits[1:])] for i in range(2)]
+                suites = [suite([f.result() for f in arm]) for arm in jobs]
+                for label, ns in zip(['Baseline','Candidate'],suites):
+                    p,f,e = [sum(x[i] for x in ns.values()) for i in range(3)]
+                    note(f'{label} had {len(ns)} namespaces, {p} passes, {f} failures and {e} error(s).')
+                compare_suites(*suites)
+                for ns, (_,fail,err,_) in sorted(suites[1].items()):
+                    if fail or err:
+                        note(f'- Existing failures in {ns} ({fail} failed, {err} errored)')
+                note('Failure signatures matched. No passing count decreased per namespace.')
+            checks = list(pool.map(lambda i:verify(run(i,'verify')),range(2)))
+            require(checks[0]==checks[1],'Different DDB traces or lexical reflection')
+            note('Eight answers and selected trace sequences matched. Focused suites and reflective forks passed.')
+            ledgers = list(pool.map(lambda i:run(i,'ledger'),range(2)))
+            with (out/'ledger.txt').open('w') as log:
+                sp.run([java,'-cp',cp,'clojure.main',HERE/'read-ledger.clj',*ledgers],cwd=trees[0],stdout=log,check=True,timeout=90)
+            for label,block in zip(['Baseline','Candidate'],(out/'ledger.txt').read_text().split('exclusive_B calls min max operation\n')[1:]):
+                note(label+' largest exclusive allocations in bytes\n\n```\nbytes calls min max operation\n'+'\n'.join(block.splitlines()[:5])+'\n```')
+        note('\n| Workload | Pairs | Base B | New B | Allocation | CPU | CPU by order |\n|---|---:|---:|---:|---:|---:|---|')
+        for mode in (['speed','triple'] if args.full else ['speed']):
+            for r in benchmark(cmd,trees,out,mode):
+                name = dict(b1='Builder literal',b3='Builder addition',c1='Compiled literal',c3='Compiled addition',app='Closure',ddb='Four choices',triple='First triple')[r['case'][1:]]
+                parts = [float(x) for x in r['cpu_pct_by_run'].split()]
+                flag = ' mixed' if min(parts)<0<max(parts) else (' slower' if min(parts)>0 else '')
+                note(f"| {name} | {r['n']} | {r['base_B']} | {r['new_B']} | {r['paired_B_pct']}% | {r['paired_cpu_pct']}% | {r['cpu_pct_by_run']}{flag} |")
+        require(before==[snapshot(t) for t in trees+[driver]],'Checkout changed during comparison')
+        note('\nMeasurements complete. Review increases and mixed timing before accepting changes.')
+    except BaseException as e:
+        note('\nINCOMPLETE — '+str(e))
+        raise
+
+if __name__=='__main__':
+    signal.signal(signal.SIGALRM,lambda *_:sys.exit('Trial timed out'))
+    main()
