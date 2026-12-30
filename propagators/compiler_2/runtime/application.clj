@@ -35,7 +35,7 @@
      installer declaration gur-context invocation-ids result-id)))
 
 (deftype ClosureApplication
-  [compile* declaration-id lexical-env-id closure-info output-boundary]
+         [compile* declaration-id lexical-env-id closure-info output-boundary]
   ApplicationTopology
   (application-effects
     [_ gur-context invocation-ids result-id]
@@ -487,34 +487,17 @@
     gur-context invocation-ids result-id :inbound)
    gur-context result-id (get gur-context :application/output-boundary output-boundary)))
 
-(defn- primitive-input-topology
-  [base application-id argument-ids]
-  (let [local-ids (mapv (partial local-input-id application-id)
-                        (range (count argument-ids)))
-        installers
-        (mapcat (fn [position outer-id local-id]
-                  [(boundary-installer application-id :inbound position
-                                       outer-id local-id)
-                   (boundary-installer application-id :outbound
-                                       [:argument position]
-                                       local-id outer-id)])
-                (range)
-                argument-ids
-                local-ids)]
-    (assoc (install-all base installers) :input-ids local-ids)))
-
 (defn primitive-application-effects
   [installer _declaration gur-context invocation-ids result-id]
   (let [{:keys [context-id argument-ids]} (invocation invocation-ids)
         application-id (:app-key gur-context)
         base (nb/begin (:network gur-context))
-        inbound (primitive-input-topology base application-id argument-ids)
+        ;; Primitive installers already receive caller cells. Preserve the argument
+        ;; relations below without building an unused round trip through local cells.
         [installed primitive-props selected-output]
-        (installer (:net inbound) argument-ids result-id context-id)
-        primitive
-        {:net (nb/register-props installed (installed-prop-ids primitive-props))
-         :prop-ids (into (:prop-ids inbound)
-                         (installed-prop-ids primitive-props))}
+        (installer base argument-ids result-id context-id)
+        prop-ids (installed-prop-ids primitive-props)
+        primitive {:net (nb/register-props installed prop-ids) :prop-ids prop-ids}
         routed
         (cond
           (= selected-output result-id)
@@ -565,8 +548,8 @@
         (core/eval-activation-result
          (cond-> effects
            caller (conj (gur/bind-name [application-name-scope caller]
-                          [application-id (:path state) (:application/label state) topology-id]
-                          operator-id)))
+                                       [application-id (:path state) (:application/label state) topology-id]
+                                       operator-id)))
          (:net state))]
     [(-> state
          (assoc :net installed)
