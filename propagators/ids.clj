@@ -42,17 +42,16 @@
          (nil? (meta x)))
     (let [v (vector? x)]
       (.append out (if v "[" "("))
-      (loop [xs (seq x)]
-        (if xs
-          (when (append-part out (first xs))
-            (when (next xs) (.append out " "))
-            (recur (next xs)))
-          (.append out (if v "]" ")")))))))
+      (when (reduce (fn [prev part]
+                      (when (identical? prev out) (.append out " "))
+                      (or (append-part out part) (reduced false)))
+                    ::first x)
+        (.append out (if v "]" ")"))))))
 
 (defn derived-id
   "Keep the original pr-str UUID encoding. Avoid the general record printer for plain structural keys."
   [key]
-  (let [out (StringBuilder.)
+  (let [out (StringBuilder. 128)
         text (if (and (nil? *print-length*) (nil? *print-level*) (not *print-dup*)
                       (not *print-meta*) *print-namespace-maps* (append-part out key))
                (.toString out)

@@ -60,7 +60,7 @@
                                  declared))
                              :network/declare-propagator (update emitted :props conj id)
                              :network/declare-observer emitted
-                             :network/bind-name (assoc-in emitted [:names scope name] id)
+                             :network/bind-name (assoc emitted :names (assoc names scope (assoc (get names scope) name id)))
                              :network/extend-propagator-outputs emitted))))))
     network))
 
@@ -97,14 +97,13 @@
     network))
 
 (defn register-frame [network id]
-  (if-let [frame (when (net/network-dict-entry network buffer-key)
-                   (get-in (net/network-dict-entry network env/lexical-topology-key) [:frames id]))]
-    (if (identical? frame (get-in (net/network-dict-entry network buffer-key) [:frames id]))
-      network
+  (let [buffer (net/network-dict-entry network buffer-key)
+        frame (when buffer (get (:frames (net/network-dict-entry network env/lexical-topology-key)) id))]
+    (if (and frame (not (identical? frame (get (:frames buffer) id))))
       (let [view (net/assoc-net-dict-entry network env/lexical-topology-key {:frames {id frame}})]
         (update-buffer (reduce emit-effect network (env/lexical-topology-effects view))
-                       :frames id frame)))
-    network))
+                       :frames id frame))
+      network)))
 
 (defn register-props [network prop-ids]
   (if (net/network-dict-entry network buffer-key)
@@ -113,7 +112,7 @@
        (let [entry (get (net/net-env current) id)
              node (get (net/net-graph current) id)]
          (if (and (prop/prop? entry) node)
-           (let [boundary (distinct (concat (:inputs node) (:outputs node)))
+           (let [boundary (into [] (distinct) (concat (:inputs node) (:outputs node)))
                  prepared (reduce register-cell current boundary)
                  framed (reduce register-frame prepared boundary)]
              (emit-effect framed

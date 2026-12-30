@@ -44,9 +44,9 @@
     (is (= #{(relationship/node-key [:outer] member)}
            (relationship/children (net/net-relationship extended) emitter)))
     (is (empty? (relationship/parents (net/net-relationship extended)
-                                    (relationship/node-key [:outer] old))))
+                                      (relationship/node-key [:outer] old))))
     (is (empty? (relationship/parents (net/net-relationship extended)
-                                    (relationship/node-key [:outer] id))))
+                                      (relationship/node-key [:outer] id))))
     (is (tq/queue-empty? tasks))
     (is (= extended repeated))))
 
@@ -61,7 +61,7 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo
                             #"Invalid propagator output extension"
                             (runner/apply-patch nil
-                              (patch/extend-propagator-outputs target outputs) initial))))
+                                                (patch/extend-propagator-outputs target outputs) initial))))
     (is (not (contains? (net/net-env initial) missing)))
     (is (= #{output} (:outputs (get (net/net-graph initial) id))))))
 
@@ -106,7 +106,7 @@
       (is (thrown-with-msg?
            clojure.lang.ExceptionInfo
            #"unknown network patch"
-            (runner/apply-patch nil {:op :test/unknown} network))))))
+           (runner/apply-patch nil {:op :test/unknown} network))))))
 
 (deftest named-cell-declaration-preserves-existing-state-and-ownership
   (let [[id propagator emitter-id] (repeatedly 3 new-node-id)
@@ -124,4 +124,24 @@
     (is (= named repeated preserved))
     (is (tq/queue-empty? tasks))
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"targets a non-cell"
-                         (runner/apply-patch emitter (patch/declare-cell propagator 'invalid) base)))))
+                          (runner/apply-patch emitter (patch/declare-cell propagator 'invalid) base)))))
+
+(deftest overlapping-ports-preserve-order-and-record-only-new-endpoints
+  (let [[parent existing a b id] (repeatedly 5 new-node-id)
+        outer #(relationship/node-key [:outer] %)
+        emitter (outer parent)
+        base (nb/install-cell net/empty-net existing 7 7)
+        inputs [existing a a b]
+        outputs [b existing b]
+        declaration (patch/declare-propagator id :repeat inputs outputs (fn [ins outs _] [ins outs]))
+        [_ installed] (runner/apply-patch emitter declaration base)
+        activate (prop/prop-f (net/network-env-lookup installed id))
+        links (net/net-relationship installed)
+        [tasks repeated] (runner/apply-patch emitter declaration installed)]
+    (is (= [inputs outputs] (activate nil nil installed)))
+    (is (= (set (map outer [a b id])) (relationship/children links emitter)))
+    (is (= #{emitter} (relationship/parents links (outer b))))
+    (is (= 7 (net/network-cell-strongest installed existing)))
+    (is (= (net/net-env base) (select-keys (net/net-env installed) [existing])))
+    (is (= installed repeated))
+    (is (tq/queue-empty? tasks))))

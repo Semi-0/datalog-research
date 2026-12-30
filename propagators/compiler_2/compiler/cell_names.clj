@@ -12,6 +12,5 @@
     "RESULT"))
 
 (defn assign [network id expression]
-  (let [named (declarations/ensure-cell network id (source-name expression))
-        [_ published] (declarations/eval-activation-result (gur/bind-name source-scope id id) named)]
-    published))
+  (-> (declarations/ensure-cell network id (source-name expression))
+      (declarations/install-effects [(gur/bind-name source-scope id id)])))

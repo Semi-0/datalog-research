@@ -151,3 +151,28 @@
     (is (nil? (net/network-env-lookup view id)))
     (is (= 1 (count (filter #(= :network/declare-propagator (:op %))
                             (:effects (effects/result installed))))))))
+
+(deftest reflective-closure-view-reacts-to-late-writes-on-independent-forks
+  (let [[op arg context out] (repeatedly 4 ids/new-node-id)
+        base (reduce nb/ensure-cell net/empty-net [op arg context out])
+        view (net/update-net-dict-entry (effects/begin base) effects/buffer-key
+                                        assoc :defer-lexical-slots? true)
+        [state _] (application/install-application
+                   {:net view :context-id context :props [] :application/app-id [:test :fork]}
+                   op [arg] out)
+        installed (:net state)
+        id (peek (:props state))
+        left (-> installed
+                 (seed-and-run op (test-callable))
+                 (seed-and-run arg 4))
+        right (-> installed
+                  (seed-and-run arg 8)
+                  (seed-and-run op (test-callable)))]
+    (is (contains? (:outputs (get (net/net-graph installed) op)) id))
+    (is (contains? (:outputs (get (net/net-graph installed) arg)) id))
+    (is (= 5 (net/network-cell-strongest left out)))
+    (is (= 9 (net/network-cell-strongest right out)))
+    (is (value/nothing? (net/network-cell-strongest installed out)))
+    (is (value/nothing? (net/network-cell-strongest installed op)))
+    (is (value/nothing? (net/network-cell-strongest installed arg)))
+    (is (nil? (net/network-env-lookup view id)))))

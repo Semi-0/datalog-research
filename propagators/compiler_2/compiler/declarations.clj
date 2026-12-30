@@ -32,17 +32,13 @@
     (let [id (env/binding-id binding)
           declaration-id (h/stable-node-id declaration-link-key id)
           declaration (operator-value/operator-declaration candidate)
-          prepared (-> (:net state)
-                       (nb/ensure-cell declaration-id)
-                       (nb/seed-cell declaration-id declaration))
+          prepared (h/seed-cell (:net state) declaration-id declaration)
           [prop-id network]
           (((prop/concrete-primitive-propagator
              [:compiler-2/operator-declaration id]
              operator-value/operator-declaration)
             id declaration-id) prepared)
-          [_ named]
-          (core/eval-activation-result
-           (gur/bind-name declaration-link-key id declaration-id) network)]
+          named (core/install-effects network [(gur/bind-name declaration-link-key id declaration-id)])]
       [(-> state (assoc :net named) (h/add-props [prop-id]))
        (assoc binding declaration-link-key declaration-id)])
     [state binding]))

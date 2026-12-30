@@ -9,12 +9,11 @@
   [network-path node-id]
   [network-path node-id])
 
-(defn relate
-  [relationship parent child]
-  (-> relationship
-      (graph/ensure-node parent)
-      (graph/ensure-node child)
-      (graph/link-edge parent child)))
+(defn relate [relationship parent child]
+  (let [node #(if (contains? relationship %) (graph/get-node relationship %) (graph/blank-node))]
+    (-> relationship
+        (graph/assoc-graph parent (graph/with-output (node parent) child))
+        (graph/assoc-graph child (graph/with-input (node child) parent)))))
 
 (defn children
   [relationship parent]

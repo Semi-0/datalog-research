@@ -13,6 +13,10 @@
         inputs [[:avatar :slot/name p]
                 [:sync '空間/欄位 p :from->canonical]
                 (args [:compiler-2/application p p] [0 :definition-value [:arg 1]] :literal)
+                [] [[:empty []] []]
+                [(symbol "") :a (symbol "") :b]
+                (args (symbol "") p [] [:slot])
+                (vec (range 80))
                 [:mixed [false true nil 2N "a\nb"] [p]]
                 [:avatar (array-map :s/a 1 :s/b 2) p]
                 [:avatar (array-map :s/b 2 :s/a 1) p]

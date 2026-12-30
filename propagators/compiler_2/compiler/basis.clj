@@ -3,6 +3,7 @@
   (:refer-clojure :exclude [* + - /])
   (:require [clojure.core :as core]
             [clojure.set :as set]
+            [propagators.cells.cell :as cell]
             [propagators.cells.value :as value]
             [propagators.compiler-2.model.context :as context]
             [propagators.compiler-2.compiler.dispatch :as compiler-dispatch]
@@ -44,16 +45,19 @@
     value/nothing))
 
 (defn seed-cell [network id v]
-  (nb/seed-cell (nb/ensure-cell network id) id v))
+  (if (contains? (net/net-env network) id)
+    (nb/seed-cell (nb/ensure-cell network id) id v)
+    (nb/install-cell network id v v)))
 
 (defn new-cell
   ([state role] (new-cell state role value/nothing))
   ([state role v] (new-cell state role v role))
   ([{:keys [net] :as state} role v name]
    (let [id (node-id state role)
-         named (nb/ensure-cell net id name)]
-     [(assoc state :net (cond-> named (not (value/nothing? v)) (nb/seed-cell id v)))
-      (env/cell-binding id)])))
+         installed (if (or (not name) (value/nothing? v) (contains? (net/net-env net) id))
+                     (cond-> (nb/ensure-cell net id name) (not (value/nothing? v)) (nb/seed-cell id v))
+                     (nb/register-cell (net/install-net net (cell/construct-cell id name v v)) id))]
+     [(assoc state :net installed) (env/cell-binding id)])))
 
 (defn child [state segment]
   (update state :path conj segment))

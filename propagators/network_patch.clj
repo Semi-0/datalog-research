@@ -99,14 +99,12 @@
 
     :network/declare-propagator
     (let [{:keys [id name inputs outputs activate]} declaration
-          already? (contains? (net/net-env network) id)
-          boundary-ids (vec (distinct (concat inputs outputs)))
-          missing-boundary-ids
-          (filterv #(not (contains? (net/net-env network) %))
-                   boundary-ids)
-          prepared (reduce nb/ensure-cell
-                           network
-                           boundary-ids)
+          env (net/net-env network)
+          already? (contains? env id)
+          collect (fn [xs port] (if (contains? env port) xs (conj xs port)))
+          absent (reduce collect (reduce collect [] inputs) outputs)
+          missing-boundary-ids (if (seq absent) (vec (distinct absent)) [])
+          prepared (reduce nb/ensure-cell network missing-boundary-ids)
           [_ installed]
           (if already?
             [id prepared]
