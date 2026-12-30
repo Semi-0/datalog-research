@@ -559,9 +559,14 @@
                  (map-indexed (fn [position id]
                                 [[:argument position] id])
                               argument-ids)))
+        effects (into [apply-effect name-effect] relation-effects)
+        caller (:application/caller state)
         [_ installed]
         (core/eval-activation-result
-         (into [apply-effect name-effect] relation-effects)
+         (cond-> effects
+           caller (conj (gur/bind-name [application-name-scope caller]
+                          [application-id (:path state) (:application/label state) topology-id]
+                          operator-id)))
          (:net state))]
     [(-> state
          (assoc :net installed)

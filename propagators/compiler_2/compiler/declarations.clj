@@ -10,7 +10,6 @@
             [propagators.compiler-2.compiler.dispatch :as dispatch]
             [propagators.compiler-2.compiler.rest-closure :as rest-closure]
             [propagators.compiler-2.model.operator-value :as operator-value]
-            [propagators.compiler-2.operators.call-graph :as call-graph]
             [propagators.compiler-common.core :as common]
             [propagators.datastructures.compound-object :as obj]
             [propagators.ids :as ids]
@@ -89,29 +88,6 @@
           [declared target])]
     [declared (env/cell-binding receipt-id)]))
 
-(defn- application-operator-label
-  [operator-ast]
-  (cond
-    (= :symbol (ast/type operator-ast))
-    (str (ast/name operator-ast))
-
-    :else
-    (str (ast/type operator-ast))))
-
-(defn- install-call-publisher
-  [state app-id operator-id operator-ast]
-  (if-let [caller-id (:application/caller state)]
-    (let [[prop-id network]
-          ((call-graph/p:application-call
-            caller-id app-id operator-id
-            (application-operator-label operator-ast)
-            (:path state))
-           (:net state))]
-      (-> state
-          (assoc :net network)
-          (h/add-props [prop-id])))
-    state))
-
 (defn argument-cell-ids
   [arg-bindings]
   (let [arg-ids (mapv env/binding-id arg-bindings)]
@@ -170,15 +146,13 @@
         (declare-operator-cell state operator-binding
                                argument-ids fallback-result-id)
         prepared (assoc state :application/arg-ids argument-ids)
-        [installed result-binding]
-        (compiler-app/install-application prepared operator-id
-                                          argument-ids result-id)
-        published
-        (install-call-publisher installed
-                                (:application/app-id installed)
-                                operator-id
-                                (:application/operator-ast installed))]
-    [published result-binding]))
+        operator (:application/operator-ast state)]
+    (compiler-app/install-application
+     (assoc prepared :application/label
+            (if (= :symbol (ast/type operator))
+              (str (ast/name operator))
+              (str (ast/type operator))))
+     operator-id argument-ids result-id)))
 
 (defn- closure-output-symbols
   [output]
@@ -336,7 +310,6 @@
                                                       (:env state'))
          declaration-id (h/stable-node-id :compiler-2 :closure-declaration
                                           closure-id)
-         graph-id (call-graph/graph-cell-id closure-id)
          compile* (cond
                     (fn? (:compiler state'))
                     (:compiler state')
@@ -355,7 +328,6 @@
          closure-binding (env/cell-binding closure-id)
          declared (-> state'
                       (update :net h/seed-cell declaration-id closure-object)
-                      (update :net nb/ensure-cell graph-id)
                       (update :net h/seed-cell closure-id callable))]
      [declared
       closure-binding])))

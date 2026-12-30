@@ -75,7 +75,7 @@ list. The parser still produces AST data; `core.clj` compiles that AST directly.
 
 `call-graph` (also bound as `p:call-graph`) is an ordinary primitive
 propagator. It combines potential call sites stored in a closure body with
-realized calls published by retained application IR:
+realized calls read on demand from the application topology.
 
 ```clojure
 (let-cell [f out graph]
@@ -87,13 +87,13 @@ realized calls published by retained application IR:
 ```
 
 The result is a semantic graph value. Potential calls are available as soon as
-the closure value arrives. Each retained application carries an optional
-`:application/caller` cell ID and installs a named call-fact publisher. If a
-late operator cell later receives a closure, that publisher reactively refines
-the same graph. Recursive calls point back to the caller closure ID and appear
-as graph cycles. No tracer, TUI, or scheduler hook is required.
+the closure arrives. The compiler indexes applications by caller. A query
+reads the current operator at each site, including applications installed
+before inspection began. It watches for new sites and late operator bindings.
+Recursive calls form cycles back to the caller. Without a query, execution
+allocates no call-graph cells or per-application publishing propagators.
 
-The publisher retains normalized `:graph/facts`; positive Leapfrog rules derive
+The query produces normalized `:graph/facts`; positive Leapfrog rules derive
 `:calls`, inverse `:called-by`, callable-environment, and application-frame
 relations. Call occurrence values expose `:call/from`, `:call/to`,
 `:call/called-by`, and `:call/environment`. The graph renders captured lexical

@@ -9,17 +9,13 @@
             [propagators.compiler-2.model.env :as env]
             [propagators.compiler-2.model.operator-value :as operator-value]
             [propagators.compiler-2.runtime.application :as application]
-            [propagators.datastructures.compound-object :as obj]
+            [propagators.gur :as gur]
             [propagators.ids :as ids]
-            [propagators.message :refer [message]]
             [propagators.network :as net]
             [propagators.compiler-2.runtime.declaration-effects :as nb]
             [propagators.propagator :as prop]
             [propagators.semantic-trace :as semantic-trace]
-            [propagators.semantic-trace.graph-union :as graph-union]
-            [propagators.datastructures.layered-value :as datum]
-            [propagators.datastructures.support :as support]
-            [propagators.stdlib.premise-state :as state])
+            [propagators.semantic-trace.graph-union :as graph-union])
   (:import [java.nio.charset StandardCharsets]
            [java.util UUID]))
 
@@ -29,17 +25,6 @@
    (UUID/nameUUIDFromBytes
     (.getBytes (pr-str (into [:compiler-2/call-graph] seed))
                StandardCharsets/UTF_8))))
-
-(defn graph-cell-id
-  "Stable cell receiving realized call facts for one closure cell."
-  [closure-id]
-  (stable-node-id :closure closure-id :graph))
-
-(defn- operator-label
-  [operator-expr]
-  (if (= :symbol (ast/type operator-expr))
-    (str (ast/name operator-expr))
-    (str (ast/type operator-expr))))
 
 (defn call-sites
   "Applications in this body only; nested callable declarations are opaque."
@@ -175,84 +160,33 @@
       :edges [[caller-id application-id]
               [application-id operator-id]]}))))
 
-(defn- application-call-messages
-  [caller-id application-id operator-id call-label path graph-id network]
-  (let [operator (net/network-cell-strongest network operator-id)]
-    (if (value/unusable? operator)
-      []
-      (let [caller (net/network-cell-strongest network caller-id)
-            topology (application/application-topology network application-id)
-            closure-application?
-            (closure-value/closure-info?
-             (application/callable-declaration operator))]
-        (graph-union/publish network graph-id application-id
-                  (realized-call-graph
-                   caller-id application-id operator-id operator call-label
-                   {:path path
-                    :caller-environment-id (callable-environment caller)
-                    :callee-environment-id
-                    (or (:captured-environment-id topology)
-                        (callable-environment operator))
-                    :frame-id (or (:frame-id topology)
-                                  (when closure-application?
-                                    (application/lexical-frame-id
-                                     application-id)))})
-                  (support/combine (datum/support-of caller) (datum/support-of operator))
-                  (support/join (state/states-of caller) (state/states-of operator)))))))
-
-(defn p:application-call
-  "Publish one connected application into its caller's stable graph cell."
-  ([caller-id application-id operator-id call-label]
-   (p:application-call caller-id application-id operator-id call-label nil))
-  ([caller-id application-id operator-id call-label path]
-   (let [graph-id (graph-cell-id caller-id)]
-    (fn [network]
-      (let [network (reduce nb/ensure-cell network
-                            [caller-id operator-id graph-id])
-            [prop-id network]
-            ((prop/construct-propagator
-              (stable-node-id :application application-id :prop)
-              :compiler-2/call-graph-application
-              (fn [_inputs _outputs current-net]
-                (application-call-messages caller-id application-id operator-id
-                                           call-label path
-                                           graph-id current-net))
-              [caller-id operator-id]
-              [graph-id])
-             network)]
-        [prop-id network])))))
-
-(defn- call-graph-messages
-  [closure-id graph-id out-id network]
+(defn- call-graph-messages [closure-id out-id network]
   (let [closure (net/network-cell-strongest network closure-id)
-        closure-info (application/callable-declaration closure)
-        realized-input (net/network-cell-strongest network graph-id)
-        realized (graph-union/graph-of realized-input)]
-    (if-not (closure-value/closure-info? closure-info)
-      []
-      (graph-union/publish-derived
-       network out-id
-       (relations/project
-        (semantic-trace/graph-union
-         (potential-call-graph network closure-id closure-info) realized))
-       [closure realized-input]))))
+        info (application/callable-declaration closure)]
+    (when (closure-value/closure-info? info)
+      (let [scope [application/application-name-scope closure-id]
+            sites (get (net/network-dict-entry network gur/name-bindings-key) scope)
+            calls (for [[[app path label topology] operator-id] sites
+                        :let [op (net/network-cell-strongest network operator-id)]
+                        :when (not (value/unusable? op))]
+                    [(realized-call-graph closure-id app operator-id op label
+                        {:path path :caller-environment-id (callable-environment closure)
+                         :callee-environment-id (callable-environment op)
+                         :frame-id (when (closure-value/closure-info? (application/callable-declaration op))
+                                     (application/lexical-frame-id topology))}) op])
+            graph (apply semantic-trace/graph-union
+                         (potential-call-graph network closure-id info) (map first calls))]
+        [{:op :network/watch-bindings :scope scope}
+         (graph-union/publish-derived network out-id (relations/project graph)
+                                        (cons closure (map second calls)))]))))
 
-(defn p:call-graph
-  "Construct a named propagator exposing potential and realized closure calls."
-  [closure-id out-id]
-  (let [graph-id (graph-cell-id closure-id)]
-    (fn [network]
-      (let [network (reduce nb/ensure-cell network [closure-id graph-id out-id])
-            [prop-id network]
-            ((prop/construct-propagator
-              (stable-node-id :closure closure-id :prop)
-              :compiler-2/call-graph
-              (fn [_inputs _outputs current-net]
-                (call-graph-messages closure-id graph-id out-id current-net))
-              [closure-id graph-id]
-              [out-id])
-             network)]
-        [prop-id network]))))
+(defn p:call-graph [closure-id out-id]
+  (fn [network]
+    ((prop/construct-propagator
+      (stable-node-id :closure closure-id out-id) :compiler-2/call-graph
+      (fn [_ _ n] (call-graph-messages closure-id out-id n))
+      [closure-id] [out-id])
+     (reduce nb/ensure-cell network [closure-id out-id]))))
 
 (defn call-graph-operator
   []
@@ -268,8 +202,6 @@
         (when-not (and closure-id (<= 1 (count arg-ids) 2))
           (throw (ex-info "call-graph expects a closure and optional output"
                           {:arg-ids arg-ids})))
-        [closure-id (graph-cell-id closure-id)]))
-    :activate
-    (fn [network inputs outputs _context-id]
-      (let [[closure-id graph-id] inputs]
-        (call-graph-messages closure-id graph-id (first outputs) network)))}))
+        [closure-id]))
+    :activate (fn [network [closure-id] [out-id] _]
+                (call-graph-messages closure-id out-id network))}))

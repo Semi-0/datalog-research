@@ -103,7 +103,7 @@
     (is (contains? (set (:edges graph)) [closure-id application-id]))
     (is (contains? (set (:edges graph)) [application-id closure-id]))))
 
-(deftest connected-closure-applications-publish-realized-call-facts
+(deftest connected-closure-applications-project-realized-call-facts
   (let [compiled (compiler/compile-source
                   "(let-cell [f out graph] (define f (network [x out] (-> (+ x 1) out) (list out))) (f 2 out) (call-graph f graph) graph)")
         network (run-compiled compiled)
@@ -122,10 +122,48 @@
     (is (seq (get-in graph [:graph/relations :called-by])))
     (is (some #(= "central environment" %) (vals (:nodes graph))))
     (is (some #(= "captures" %) (vals (:nodes graph))))
-    (is (some #{:compiler-2/call-graph-application}
+    (is (not-any? #{:compiler-2/call-graph-application}
               (keep (fn [[_ entry]]
                       (when (prop/prop? entry) (prop/prop-name entry)))
                     (net/net-env network))))))
+
+(deftest graph-inspection-is-demand-driven-and-local-to-the-network
+  (let [compiled (compiler/compile-source
+                   "(let-cell [f out] (define f (network [x out] (-> (+ x 1) out) (list out))) (f 2 out) out)")
+        settled (run-compiled compiled)
+        caller (binding-id settled 'f)
+        a (ids/new-node-id)
+        b (ids/new-node-id)
+        [pa with-a] ((call-graph/p:call-graph caller a) settled)
+        [pb with-b] ((call-graph/p:call-graph caller b) with-a)
+        inspected (nb/run-propagators with-b [pa pb])]
+    (is (= 3 (strongest settled (:cell compiled))))
+    (is (not-any? #{:compiler-2/call-graph-application :compiler-2/call-graph}
+                  (keep #(when (prop/prop? %) (prop/prop-name %)) (vals (net/net-env settled)))))
+    (is (not= pa pb))
+    (is (= #{:potential :realized} (graph-statuses (strongest inspected a))))
+    (is (= (strongest inspected a) (strongest inspected b)))
+    (is (not (contains? (net/net-env settled) a)))
+    (is (= 3 (strongest inspected (:cell compiled))))))
+
+(deftest live-query-discovers-applications-installed-after-the-query
+  (let [compiled (compiler/compile-source "(network [x] (+ x 1))")
+        caller (:cell compiled)
+        [out context arg result] (repeatedly 4 ids/new-node-id)
+        [p inspecting] ((call-graph/p:call-graph caller out) (run-compiled compiled))
+        waiting (nb/run-propagators inspecting [p])
+        prepared (-> waiting
+                     (nb/install-cell context :test :test)
+                     (nb/install-cell arg 2 2)
+                     (nb/ensure-cell result))
+        [applied _] (application/install-application
+                     {:net prepared :props [] :context-id context :application/app-id result}
+                     caller [arg] result)
+        settled (nb/run-propagators (:net applied) (:props applied))]
+    (is (= #{:potential} (graph-statuses (strongest waiting out))))
+    (is (= 3 (strongest settled result)))
+    (is (= #{:potential :realized} (graph-statuses (strongest settled out))))
+    (is (= #{:potential} (graph-statuses (strongest waiting out))))))
 
 (deftest late-operator-arrival-refines-the-call-graph
   (let [compiled (compiler/compile-source

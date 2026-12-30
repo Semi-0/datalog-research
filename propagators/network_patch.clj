@@ -4,7 +4,7 @@
   Patch construction is separate from scheduling. Applying a declaration
   returns tasks plus the updated Net."
   (:require [propagators.cell-evaluator :as cell-evaluator]
-            [propagators.combinator :as combinator]
+            [propagators.graph :as graph]
             [propagators.helpers.task-queue :as tq]
             [propagators.message :as message]
             [propagators.network :as net]
@@ -50,7 +50,7 @@
                 :network/declare-propagator
                 :network/declare-observer
                :network/extend-propagator-outputs
-               :network/bind-name}
+               :network/bind-name :network/watch-bindings}
              (:op patch)))
 
 (defn declaration-patch?
@@ -121,14 +121,26 @@
         (cond-> missing-boundary-ids
           (not already?) (conj id)))])
 
+    :network/watch-bindings
+    ;; The requesting propagator reads these cells without changing its positional arguments.
+    (let [scope (:scope declaration)
+          watcher (or (second emitter)
+                      (throw (ex-info "binding watch requires an emitter" declaration)))
+          sources (vals (get (net/network-dict-entry network name-bindings-key) scope))]
+      [tq/empty-queue
+       (-> network
+           (net/update-net-dict-entry ::watchers update scope (fnil conj #{}) watcher)
+           (net/net-with-graph (reduce #(graph/link-edge %1 %2 watcher)
+                                       (net/net-graph network) sources)))])
+
     :network/bind-name
-    [tq/empty-queue
-     (net/update-net-dict-entry
-      network
-      name-bindings-key
-      #(assoc-in (or % {})
-                 [(:scope declaration) (:name declaration)]
-                 (:id declaration)))]
+    (let [{:keys [scope name id]} declaration
+          watchers (get (net/network-dict-entry network ::watchers) scope)]
+      (if (and (seq watchers)
+               (= id (get-in (net/network-dict-entry network name-bindings-key) [scope name])))
+        [tq/empty-queue network]
+        [(tq/enqueue-all tq/empty-queue watchers)
+         (net/update-net-dict-entry network name-bindings-key assoc-in [scope name] id)]))
 
     (throw (ex-info "unknown network declaration patch"
                     {:patch declaration}))))
@@ -145,31 +157,11 @@
   [_emitter unknown-patch _network]
   (throw (ex-info "unknown network patch" {:patch unknown-patch})))
 
-(defn- root-declaration-patch?
-  [patch _network]
-  (network-declaration? patch))
-
-(defn- apply-root-declaration-patch
-  [patch network]
-  (apply-declaration-patch nil patch network))
-
-(defn- root-cell-patch?
-  [patch _network]
-  (message/message? patch))
-
-(defn- apply-root-cell-patch
-  [patch network]
-  (apply-cell-patch nil patch network))
-
-(defn- reject-root-patch
-  [patch _network]
-  (throw (ex-info "unknown root network patch" {:patch patch})))
-
-(def apply-root-patch
-  (combinator/branch
-   root-declaration-patch? apply-root-declaration-patch
-   root-cell-patch? apply-root-cell-patch
-   reject-root-patch))
+(defn apply-root-patch [patch network]
+  (cond
+    (network-declaration? patch) (apply-declaration-patch nil patch network)
+    (message/message? patch) (apply-cell-patch nil patch network)
+    :else (throw (ex-info "unknown root network patch" {:patch patch}))))
 
 (defn normalize-activation-return
   [ret]

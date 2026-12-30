@@ -178,8 +178,7 @@ It contains no realized facts for the two applications of the closure.
 
 #### 1. `call-graph` indexes calls by caller
 
-Each retained application publisher writes to the stable graph cell belonging
-to `:application/caller`. Consequently, `call-graph` answers "what can or did
+The application index groups sites by `:application/caller`. Consequently, `call-graph` answers "what can or did
 this closure call?" It cannot answer "where was this closure called?"
 
 Both questions are useful and must remain distinct:
@@ -278,8 +277,8 @@ semantics.
 6. Independent trace subscriptions cannot deduplicate each other.
 7. TUI, XR, direct semantic queries, and inspection propagators project the
    same graph content.
-8. Disabled inspection adds no coupling to closure execution beyond publishing
-   the canonical application fact.
+8. Disabled inspection adds no coupling to closure execution beyond indexing
+   the application topology.
 
 ### Acceptance Tests
 

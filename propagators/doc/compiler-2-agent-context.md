@@ -476,7 +476,7 @@ stable public bindings plus retained versioned candidates. Explicit
 propagator. It combines:
 
 - potential call sites extracted from a retained closure's body AST;
-- realized calls published from retained application IR.
+- realized calls read from the application topology on demand.
 
 At language level:
 
