@@ -29,3 +29,32 @@
 (defn node-instant
   [id]
   (uuid/get-instant (unwrap-node-id id)))
+
+(defn- append-part [^StringBuilder out x]
+  (cond
+    (or (keyword? x) (instance? Long x) (and (symbol? x) (nil? (meta x))))
+    (.append out ^Object x)
+
+    (and (instance? NodeId x) (= 1 (count x)) (nil? (meta x)) (instance? java.util.UUID (:uuid x)))
+    (doto out (.append "#propagators.ids.NodeId{:uuid #uuid \"") (.append ^Object (:uuid x)) (.append "\"}"))
+
+    (and (or (instance? clojure.lang.PersistentVector x) (instance? clojure.lang.ArraySeq x))
+         (nil? (meta x)))
+    (let [v (vector? x)]
+      (.append out (if v "[" "("))
+      (loop [xs (seq x)]
+        (if xs
+          (when (append-part out (first xs))
+            (when (next xs) (.append out " "))
+            (recur (next xs)))
+          (.append out (if v "]" ")")))))))
+
+(defn derived-id
+  "Keep the original pr-str UUID encoding. Avoid the general record printer for plain structural keys."
+  [key]
+  (let [out (StringBuilder.)
+        text (if (and (nil? *print-length*) (nil? *print-level*) (not *print-dup*)
+                      (not *print-meta*) *print-namespace-maps* (append-part out key))
+               (.toString out)
+               (pr-str key))]
+    (->NodeId (java.util.UUID/nameUUIDFromBytes (.getBytes ^String text "UTF-8")))))

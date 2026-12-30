@@ -3,10 +3,10 @@
   (:require [propagators.cells.cell :as cell]
             [propagators.cells.value :as value]
             [propagators.datastructures.named-network :as named]
+            [propagators.graph :as graph]
             [propagators.ids :as ids]
             [propagators.message :refer [message]]
             [propagators.network :as net]
-            [propagators.network-builder :as nb]
             [propagators.propagator :as prop]))
 
 (def slot-sync-key :slot-sync)
@@ -31,10 +31,8 @@
   [n slot-key slot-value]
   (let [slot-id (or (net/network-dict-entry n slot-key)
                     (ids/new-node-id))
-        n' (if (contains? (net/net-env n) slot-id)
-             n
-             (nb/install-cell n slot-id slot-value slot-value))]
-    (-> n'
+        fresh? (not (contains? (net/net-env n) slot-id))]
+    (-> (cond-> n fresh? (net/assoc-net-node slot-id (graph/blank-node)))
         (net/assoc-net-cell slot-id (cell/cell slot-value slot-value))
         (net/assoc-net-dict-entry slot-key slot-id)
         (net/update-net-dict-entry slot-index-key

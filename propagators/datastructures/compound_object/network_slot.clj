@@ -28,6 +28,9 @@
   `(when *network-slot-observer*
      (*network-slot-observer* ~event)))
 
+(def ^:private merge-cell-entry
+  (delay (requiring-resolve 'propagators.cells.merge/merge-cell-entry)))
+
 (defn- seed-accessor-avatars
   [stable-net slot-key parent-net parent-ids]
   (reduce
@@ -37,13 +40,11 @@
        (let [n0 (compound-merge/ensure-accessor-avatar n slot-key parent-id)
              avatar-id (compound-merge/accessor-avatar-id slot-key parent-id)
              avatar (get (net/net-env n0) avatar-id)
-             parent (net/network-env-lookup parent-net parent-id)
-             merge-cell-entry (requiring-resolve
-                               'propagators.cells.merge/merge-cell-entry)]
+             parent (net/network-env-lookup parent-net parent-id)]
          (net/assoc-net-cell
           n0
           avatar-id
-          (merge-cell-entry avatar (cell/cell-content parent) parent-net)))))
+          (@merge-cell-entry avatar (cell/cell-content parent) parent-net)))))
    stable-net
    parent-ids))
 

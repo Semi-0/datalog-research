@@ -29,14 +29,10 @@
             [propagators.compiler-2.runtime.supported-application.runtime]
             [propagators.propagator :as prop]
             [propagators.stdlib.observation :as observation]
-            [propagators.stdlib.conditional :as conditional])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+            [propagators.stdlib.conditional :as conditional]))
 
 (defn stable-node-id [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str seed) StandardCharsets/UTF_8))))
+  (ids/derived-id seed))
 
 (defn node-id [{:keys [seed path]} role]
   (stable-node-id seed path role))
@@ -56,9 +52,7 @@
   ([{:keys [net] :as state} role v name]
    (let [id (node-id state role)
          named (nb/ensure-cell net id name)]
-     [(assoc state :net (if (value/nothing? v)
-                          named
-                          (seed-cell named id v)))
+     [(assoc state :net (cond-> named (not (value/nothing? v)) (nb/seed-cell id v)))
       (env/cell-binding id)])))
 
 (defn child [state segment]

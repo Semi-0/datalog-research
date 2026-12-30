@@ -122,9 +122,7 @@
 
 (defn- derive-node-id
   [parts]
-  (ids/->NodeId
-   (java.util.UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compound-object/accessor] parts)) "UTF-8"))))
+  (ids/derived-id (into [:compound-object/accessor] parts)))
 
 (def ^:dynamic ^:private *accessor-ids* nil)
 
@@ -286,18 +284,16 @@
 (defn- ensure-accessor-bi-sync
   [n slot-key parent-id parent-avatar-id canonical-avatar-id]
   (let [from-key (sync-marker-key slot-key parent-id :from->canonical)
-        to-key (sync-marker-key slot-key parent-id :canonical->from)
-        from-prop-id (sync-prop-id slot-key parent-id :from->canonical)
-        to-prop-id (sync-prop-id slot-key parent-id :canonical->from)]
+        to-key (sync-marker-key slot-key parent-id :canonical->from)]
     ;; ponytail: markers are the idempotence contract; graph rechecks are the hot path.
     (if (and (net/network-dict-entry n from-key)
              (net/network-dict-entry n to-key))
       n
       (-> n
-          (install-content-copy from-prop-id
+          (install-content-copy (sync-prop-id slot-key parent-id :from->canonical)
                                 [:compound-object/slot-sync slot-key :to-canonical]
                                 parent-avatar-id canonical-avatar-id)
-          (install-content-copy to-prop-id
+          (install-content-copy (sync-prop-id slot-key parent-id :canonical->from)
                                 [:compound-object/slot-sync slot-key :from-canonical]
                                 canonical-avatar-id parent-avatar-id)
           (net/assoc-net-dict-entry from-key #{:installed})
@@ -315,31 +311,14 @@
                                             (fnil conj #{})
                                             parent-id)))))
 
-(defn ensure-accessor-route
-  [collection-net slot-key parent-id]
-  (let [n0 (ensure-accessor-avatar collection-net slot-key parent-id)
-        n1 (ensure-canonical-cell n0 slot-key)
-        canonical-avatar-id (canonical-cell-id slot-key)]
-    (reduce
-     (fn [n parent-id*]
-       (let [n* (ensure-accessor-avatar n slot-key parent-id*)
-             parent-avatar-id (accessor-avatar-id slot-key parent-id*)]
-         (ensure-accessor-bi-sync n*
-                                  slot-key
-                                  parent-id*
-                                  parent-avatar-id
-                                  canonical-avatar-id)))
-     n1
-     (accessor-parent-ids n1 slot-key))))
-
 (defn- ensure-accessor-slot-topology
   [collection-net slot-key parent-ids]
   (let [n0 (ensure-canonical-cell collection-net slot-key)
-        canonical-avatar-id (canonical-cell-id slot-key)]
+        canonical-avatar-id (net/network-dict-entry n0 (canonical-cell-key slot-key))]
     (reduce
      (fn [n parent-id]
        (let [n* (ensure-accessor-avatar n slot-key parent-id)
-             parent-avatar-id (accessor-avatar-id slot-key parent-id)]
+             parent-avatar-id (net/network-dict-entry n* (avatar-key slot-key parent-id))]
          (ensure-accessor-bi-sync n*
                                   slot-key
                                   parent-id
@@ -347,6 +326,11 @@
                                   canonical-avatar-id)))
      n0
      parent-ids)))
+
+(defn ensure-accessor-route
+  [collection-net slot-key parent-id]
+  (let [n (ensure-accessor-avatar collection-net slot-key parent-id)]
+    (ensure-accessor-slot-topology n slot-key (accessor-parent-ids n slot-key))))
 
 (defn refine-accessor-network
   [collection-net]
@@ -417,8 +401,8 @@
                  (value/nothing? update) content*
                  (and (named/named-network? content*)
                       (named/named-network? update)) (named/join
-                                                       (without-source-slots content*)
-                                                       (without-source-slots update))
+                                                      (without-source-slots content*)
+                                                      (without-source-slots update))
                  :else value/contradiction)]
     (if (value/contradiction? joined)
       value/contradiction

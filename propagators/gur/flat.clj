@@ -9,9 +9,7 @@
             [propagators.ids :as ids]
             [propagators.message :refer [message]]
             [propagators.network :as net]
-            [propagators.network-patch :as patch])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+            [propagators.network-patch :as patch]))
 
 (def root-key [:gur.flat :root])
 (def cell-index-key [:gur.flat :cells])
@@ -20,10 +18,7 @@
 
 (defn stable-node-id
   [parts]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:gur.flat] parts))
-               StandardCharsets/UTF_8))))
+  (ids/derived-id (into [:gur.flat] parts)))
 
 (defn vm-net
   ([] (vm-net net/empty-net))
@@ -139,12 +134,12 @@
   (let [app-key (application-key closure-id arg-ids out-id)
         prop-id (stable-node-id [app-key :apply-prop])]
     (declare-prop prop-id
-                      (application-inputs closure-id arg-ids out-id)
-                      (application-outputs arg-ids out-id)
-                      (apply-closure-activation closure-id
-                                                (vec arg-ids)
-                                                out-id
-                                                app-key))))
+                  (application-inputs closure-id arg-ids out-id)
+                  (application-outputs arg-ids out-id)
+                  (apply-closure-activation closure-id
+                                            (vec arg-ids)
+                                            out-id
+                                            app-key))))
 
 (defn when-effect
   [when-key condition-id body-f]
@@ -156,8 +151,8 @@
                        (value/contradiction? condition) []
                        (when-declared? network when-key) []
                        :else [(bind-name when-scope
-                                             when-key
-                                             condition-id)
+                                         when-key
+                                         condition-id)
                               (body-f)])))]
     (declare-prop prop-id [condition-id] [] activate)))
 

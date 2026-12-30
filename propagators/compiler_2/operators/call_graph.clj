@@ -15,16 +15,11 @@
             [propagators.compiler-2.runtime.declaration-effects :as nb]
             [propagators.propagator :as prop]
             [propagators.semantic-trace :as semantic-trace]
-            [propagators.semantic-trace.graph-union :as graph-union])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+            [propagators.semantic-trace.graph-union :as graph-union]))
 
 (defn- stable-node-id
   [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compiler-2/call-graph] seed))
-               StandardCharsets/UTF_8))))
+  (ids/derived-id (into [:compiler-2/call-graph] seed)))
 
 (defn call-sites
   "Applications in this body only; nested callable declarations are opaque."
@@ -135,30 +130,30 @@
 
                              :else
                              callee-label)]
-    (semantic-trace/graph-union
-     {:nodes (assoc {caller-id "closure"
-                     application-id application-label}
-                    operator-id callee-label)
-      :node-kinds (assoc {caller-id :cell application-id :propagator} operator-id :cell)
-      :dataflow/representation :callgraph
-      :values {application-id (cond-> {:call/status :realized
-                                       :call/application application-id
-                                       :call/operator operator-id}
-                                path (assoc :call/path path))}
-      :graph/facts
-      (relations/facts
-       [:call-from application-id caller-id]
-       [:call-to application-id operator-id]
-       [:call-status application-id :realized]
-       [:call-path application-id path]
-       [:call-application application-id application-id]
-       [:application-frame application-id frame-id]
-       [:frame-environment frame-id callee-environment-id]
-       [:closure-environment caller-id caller-environment-id]
-       [:closure-environment operator-id callee-environment-id]
-       [:central-environment caller-environment-id])
-      :edges [[caller-id application-id]
-              [application-id operator-id]]}))))
+     (semantic-trace/graph-union
+      {:nodes (assoc {caller-id "closure"
+                      application-id application-label}
+                     operator-id callee-label)
+       :node-kinds (assoc {caller-id :cell application-id :propagator} operator-id :cell)
+       :dataflow/representation :callgraph
+       :values {application-id (cond-> {:call/status :realized
+                                        :call/application application-id
+                                        :call/operator operator-id}
+                                 path (assoc :call/path path))}
+       :graph/facts
+       (relations/facts
+        [:call-from application-id caller-id]
+        [:call-to application-id operator-id]
+        [:call-status application-id :realized]
+        [:call-path application-id path]
+        [:call-application application-id application-id]
+        [:application-frame application-id frame-id]
+        [:frame-environment frame-id callee-environment-id]
+        [:closure-environment caller-id caller-environment-id]
+        [:closure-environment operator-id callee-environment-id]
+        [:central-environment caller-environment-id])
+       :edges [[caller-id application-id]
+               [application-id operator-id]]}))))
 
 (defn- call-graph-messages [closure-id out-id network]
   (let [closure (net/network-cell-strongest network closure-id)
@@ -170,15 +165,15 @@
                         :let [op (net/network-cell-strongest network operator-id)]
                         :when (not (value/unusable? op))]
                     [(realized-call-graph closure-id app operator-id op label
-                        {:path path :caller-environment-id (callable-environment closure)
-                         :callee-environment-id (callable-environment op)
-                         :frame-id (when (closure-value/closure-info? (application/callable-declaration op))
-                                     (application/lexical-frame-id topology))}) op])
+                                          {:path path :caller-environment-id (callable-environment closure)
+                                           :callee-environment-id (callable-environment op)
+                                           :frame-id (when (closure-value/closure-info? (application/callable-declaration op))
+                                                       (application/lexical-frame-id topology))}) op])
             graph (apply semantic-trace/graph-union
                          (potential-call-graph network closure-id info) (map first calls))]
         [{:op :network/watch-bindings :scope scope}
          (graph-union/publish-derived network out-id (relations/project graph)
-                                        (cons closure (map second calls)))]))))
+                                      (cons closure (map second calls)))]))))
 
 (defn p:call-graph [closure-id out-id]
   (fn [network]

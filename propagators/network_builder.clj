@@ -74,14 +74,13 @@
   [n installer]
   (installer n))
 
+(def ^:private run-network (delay (requiring-resolve 'propagators.runner/run-network)))
+(def ^:private completed-network (delay (requiring-resolve 'propagators.runner/completed-network)))
+
 (defn run-propagators
   "Run propagators by id on `n`."
   [n prop-ids]
-  (let [run-network (requiring-resolve 'propagators.runner/run-network)
-        completed-network
-        (requiring-resolve 'propagators.runner/completed-network)]
-    (completed-network
-     (run-network prop-ids n))))
+  (@completed-network (@run-network prop-ids n)))
 
 (defn install-propagator!
   "Install a propagator and enqueue it, returning `[updated-network updated-tasks]`."

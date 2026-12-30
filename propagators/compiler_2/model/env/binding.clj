@@ -1,7 +1,5 @@
 (ns propagators.compiler-2.model.env.binding
-  (:require [propagators.ids :as ids])
-  (:import [java.nio.charset StandardCharsets]
-           [java.util UUID]))
+  (:require [propagators.ids :as ids]))
 
 (def env-depth-key :env/depth)
 (def env-scope-key :env/scope)
@@ -29,7 +27,4 @@
     :else nil))
 
 (defn stable-node-id [& seed]
-  (ids/->NodeId
-   (UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compiler-2/env] seed))
-               StandardCharsets/UTF_8))))
+  (ids/derived-id (into [:compiler-2/env] seed)))

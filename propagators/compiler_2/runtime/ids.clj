@@ -8,9 +8,7 @@
 
 (defn stable-node-id
   [& parts]
-  (ids/->NodeId
-   (java.util.UUID/nameUUIDFromBytes
-    (.getBytes (pr-str (into [:compiler-2-runtime] parts)) "UTF-8"))))
+  (ids/derived-id (into [:compiler-2-runtime] parts)))
 
 (defn runtime-graph-id []
   (stable-node-id :runtime :semantic-graph))

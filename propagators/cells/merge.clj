@@ -153,11 +153,14 @@
   [content update _network]
   (preserve-contradiction content update @support-merge-fn))
 
+(def ^:private membership-merge
+  (resolved 'propagators.datastructures.membership-collection/merge-content))
+
 (defmethod built-in-cell-merge :membership-collection
   [content update _network]
   (preserve-contradiction
    content update
-   #((requiring-resolve 'propagators.datastructures.membership-collection/merge-content) %1 %2)))
+   #(@membership-merge %1 %2)))
 
 (defmethod built-in-cell-merge :distributed-tms
   [content update _network]
@@ -180,12 +183,12 @@
     (= content update) content
     :else value/contradiction))
 
-(defn- accessor-network-update?
-  [update]
-  (and (named/named-network? update)
-       (let [accessor-network? (requiring-resolve
-                                'propagators.datastructures.compound-object.merge/accessor-network?)]
-         (accessor-network? update))))
+(def ^:private accessor-network?
+  (resolved 'propagators.datastructures.compound-object.merge/accessor-network?))
+(def ^:private compound-object
+  (resolved 'propagators.datastructures.compound-object/compound-object))
+(def ^:private merge-accessor
+  (resolved 'propagators.datastructures.compound-object.merge/merge-named-network-content))
 
 (defn- normalize-named-network-content
   [content]
@@ -193,21 +196,12 @@
           (named/named-network? content)
           (evidence/evidence-set? content))
     content
-    ((requiring-resolve
-      'propagators.datastructures.compound-object/compound-object)
-     content)))
-
-(defn- merge-accessor-network-content
-  [content update]
-  ((requiring-resolve
-    'propagators.datastructures.compound-object.merge/merge-named-network-content)
-   content
-   update))
+    (@compound-object content)))
 
 (defmethod built-in-cell-merge :named-network
   [content update _network]
-  (if (accessor-network-update? update)
-    (merge-accessor-network-content content update)
+  (if (and (named/named-network? update) (@accessor-network? update))
+    (@merge-accessor content update)
     (let [content* (normalize-named-network-content content)]
       (cond
         (value/contradiction? content*) value/contradiction
@@ -275,12 +269,8 @@
   [result]
   (get result :propagators.cells.cell-protocol/value))
 
-(defn- protocol-cell-merge
-  [content update network]
-  (let [try-cell-merge
-        (requiring-resolve
-         'propagators.cells.cell-protocol/try-cell-merge)]
-    (try-cell-merge network content update)))
+(def ^:private try-cell-merge
+  (resolved 'propagators.cells.cell-protocol/try-cell-merge))
 
 (defn cell-merge
   "Merge contributions without throwing; failures become explained contradiction."
@@ -294,7 +284,7 @@
       :else
       (if (semantic-merge-kind content update)
         (built-in-cell-merge content update network)
-        (let [protocol-result (protocol-cell-merge content update network)]
+        (let [protocol-result (@try-cell-merge network content update)]
           (if (protocol-handled? protocol-result)
             (protocol-handled-value protocol-result)
             (built-in-cell-merge content update network)))))
@@ -359,19 +349,15 @@
   [content _network]
   (reducer-cell/strongest content))
 
-(defn- protocol-cell-strongest
-  [content network]
-  (let [try-cell-strongest
-        (requiring-resolve
-         'propagators.cells.cell-protocol/try-cell-strongest)]
-    (try-cell-strongest network content)))
+(def ^:private try-cell-strongest
+  (resolved 'propagators.cells.cell-protocol/try-cell-strongest))
 
 (defn strongest-value
   [content network]
   (if (or (cell/cell? content)
           (semantic-kind content))
     (built-in-strongest-value content network)
-    (let [protocol-result (protocol-cell-strongest content network)]
+    (let [protocol-result (@try-cell-strongest network content)]
       (if (protocol-handled? protocol-result)
         (protocol-handled-value protocol-result)
         (built-in-strongest-value content network)))))

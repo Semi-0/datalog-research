@@ -8,7 +8,8 @@
             [propagators.cells.snapshot :refer [pop-inputs]]
             [propagators.cells.value :as value]
             [propagators.ids :as ids]
-            [propagators.network :as net]))
+            [propagators.network :as net]
+            [propagators.network-builder :as nb]))
 
 (defn reducer-subnet
   [source merge-net init]
@@ -71,10 +72,7 @@
                (seed-round-cell update-id update)
                (seed-round-cell out-id value/nothing))
         tasks (pop-inputs [acc-id update-id] (net/net-graph n0))
-        run-network (requiring-resolve 'propagators.runner/run-network)
-        completed-network
-        (requiring-resolve 'propagators.runner/completed-network)
-        after (completed-network (run-network tasks n0))]
+        after (nb/run-propagators n0 tasks)]
     (net/network-cell-strongest after out-id)))
 
 (defn fold-updates

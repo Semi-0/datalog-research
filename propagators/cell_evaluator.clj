@@ -11,11 +11,10 @@
             [propagators.message :as message]
             [propagators.network :as net]))
 
-(defn- maybe-register-subenv
-  [network id strongest]
-  (let [register
-        (requiring-resolve 'propagators.scoped-routing/maybe-register-subenv)]
-    (register network id strongest)))
+(def ^:private register-subenv
+  (delay (requiring-resolve 'propagators.scoped-routing/maybe-register-subenv)))
+(def ^:private dispatch
+  (delay (requiring-resolve 'propagators.scoped-routing/evaluate-with)))
 
 (defn evaluator
   "Construct a cell evaluator with a merge procedure and an optional content-watch
@@ -35,7 +34,7 @@
                   (net/assoc-net-cell id (cell/cell (cell/cell-name old)
                                                     content
                                                     strongest))
-                  (maybe-register-subenv id strongest))
+                  (@register-subenv id strongest))
               node (graph/get-node (net/net-graph updated-network) id)
               next-tasks
               (tq/enqueue-all tq/empty-queue (graph/node-output-ids node))]
@@ -62,8 +61,7 @@
 (defn evaluate
   "Apply a message with ordinary cell merging and scoped routing."
   [cell-message network]
-  (let [dispatch (requiring-resolve 'propagators.scoped-routing/evaluate-with)]
-    (dispatch evaluate-cell (net/net-dict-or-empty network) cell-message network)))
+  (@dispatch evaluate-cell (net/net-dict-or-empty network) cell-message network))
 
 (defn evaluate-all
   [messages network]

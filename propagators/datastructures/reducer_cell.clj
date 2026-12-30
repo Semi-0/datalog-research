@@ -9,6 +9,7 @@
             [propagators.cells.value :as value]
             [propagators.message :refer [message]]
             [propagators.network :as net]
+            [propagators.network-builder :as nb]
             [propagators.network-cache :as cache]
             [propagators.propagator :as prop]))
 
@@ -93,11 +94,8 @@
 (defn- run-projection-net
   [template seed-values wake-ids]
   (let [n0 (reduce-kv seed-cell template seed-values)
-        tasks (pop-inputs wake-ids (net/net-graph n0))
-        run-network (requiring-resolve 'propagators.runner/run-network)
-        completed-network
-        (requiring-resolve 'propagators.runner/completed-network)]
-    (completed-network (run-network tasks n0))))
+        tasks (pop-inputs wake-ids (net/net-graph n0))]
+    (nb/run-propagators n0 tasks)))
 
 (defn- run-merge-net
   [template content-slots update-slots]

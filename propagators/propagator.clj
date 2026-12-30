@@ -18,7 +18,7 @@
 
 (defn prop
   ([f] (prop :propagator/anonymous f))
-  ([name f] (map->Propagator {:name name :activate f})))
+  ([name f] (->Propagator name f)))
 (defn prop-name [p] (or (:name p) :propagator/anonymous))
 (defn prop-f [p] (:activate p))
 (def make-propagator prop)
@@ -72,14 +72,11 @@
       (f inputs outputs network)
       [])))
 
-(defn- wire-propagator-edges [g prop-id inputs outputs]
-  (let [ins (set inputs)
-        outs (set outputs)]
-    (reduce (fn [g' in-id] (graph/link-edge g' in-id prop-id))
-            (reduce (fn [g' out-id] (graph/link-edge g' prop-id out-id))
-                    g
-                    outs)
-            ins)))
+(defn- wire-propagator-edges [g id ins outs]
+  ;; The propagator already contains both port sets. Only attach the reverse adjacency.
+  (let [attach (fn [g port f] (graph/assoc-graph g port (f (graph/get-node g port) id)))
+        wired (reduce #(attach %1 %2 graph/with-input) g outs)]
+    (reduce #(if (= id %2) %1 (attach %1 %2 graph/with-output)) wired ins)))
 
 (defn construct-propagator
   ([activate inputs outputs]

@@ -51,13 +51,12 @@
   [_graph node]
   (node-output-ids node))
 
+(defn with-input [n id] (node (conj (:inputs n) id) (:outputs n)))
+(defn with-output [n id] (node (:inputs n) (conj (:outputs n) id)))
+
 (defn link-edge [graph from-id to-id]
   (let [from (get-node graph from-id)
         to (get-node graph to-id)]
     (-> graph
-        (assoc-graph from-id
-                     (node (node-input-ids from)
-                           (conj (node-output-ids from) to-id)))
-        (assoc-graph to-id
-                     (node (conj (node-input-ids to) from-id)
-                           (node-output-ids to))))))
+        (assoc-graph from-id (with-output from to-id))
+        (assoc-graph to-id (with-input to from-id)))))
