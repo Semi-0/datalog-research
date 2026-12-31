@@ -93,9 +93,9 @@
           (flush)
           (recur state))))))
 
-(defn launch [script]
+(defn launch-mode [script mode]
   (let [args [(str (System/getProperty "java.home") "/bin/java") "-Xmx2g" "-XX:ActiveProcessorCount=2"
-              "-cp" (System/getProperty "java.class.path") "clojure.main" script "upstream-worker"]
+              "-cp" (System/getProperty "java.class.path") "clojure.main" script mode]
         proc (.start (.redirectError (ProcessBuilder. ^java.util.List args) java.lang.ProcessBuilder$Redirect/INHERIT))]
     {:process proc :in (io/writer (.getOutputStream proc)) :out (io/reader (.getInputStream proc))}))
 
@@ -191,6 +191,6 @@
             procs (atom [])]
         (try
           (check-barrier)
-          (doseq [_ workers] (swap! procs conj (launch script)))
+          (doseq [_ workers] (swap! procs conj (launch-mode script "upstream-worker")))
           (doseq [i (range (count cases/cases))] (verify-question executor @procs lib model rules repair-test tools i))
           (finally (run! stop @procs) (pool/close! executor)))))))

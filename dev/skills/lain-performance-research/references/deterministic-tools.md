@@ -238,3 +238,45 @@ process IDs. Check the first-round counterexample, rejected invalid replies,
 whole-table support, retained observations, ordered answers, and AMB
 two-port interventions. The two workers share one host and exchange EDN
 over pipes. Count duplicated branch work before considering speed claims.
+
+## Solve a research question and compare strategies
+
+Use the Java 21 classpath and run_probe helper above with World driver
+5231c03. The [research launcher](../scripts/ddb-default.clj) places structural
+exclusions at upstream choices when it can derive them. Otherwise it keeps
+ordinary World search. Pass a file containing one supported World question.
+With no arguments it solves both Pythagorean triples. This entry point
+leaves the installed language runtime unchanged.
+
+```bash
+run_probe ddb-default
+run_probe ddb-default verify
+run_probe ddb-default normal 9
+run_probe ddb-default reverse 9
+run_probe ddb-default first-control
+```
+
+Compare ordered answers, reflective observations, exact coverage by
+static and learned exclusions and the opaque controls. Use the same
+stopping rule for comparisons with AMB. Only compare common questions.
+Costs include rule derivation per solve from a prepared cursor.
+
+## Share learned facts between two local JVMs
+
+The [peer experiment](../scripts/ddb-sharing.clj) uses a prepared static
+table in every arm. It compares a single cursor, two concurrent branches
+and two staggered networks with and without delivery. Each trial starts
+with fresh knowledge. Keep individual timings separate from the launcher
+above. Use a fresh directory for the two stdout logs.
+
+```bash
+run_probe ddb-sharing verify
+run_probe ddb-sharing normal > normal.edn
+run_probe ddb-sharing reverse > reverse.edn
+run_probe ddb-share-report normal.edn reverse.edn
+```
+
+Check both sender orders, duplicate and stale messages, partial exclusions
+and the counterexample where local exhaustion would erase another worker's
+valid answers. Only compare silent with relay to isolate sharing. A faster
+staggered solve does not establish a speedup during concurrent execution.
