@@ -184,3 +184,37 @@ the backward Lain fold on every timed solve. Neither reuses a previous
 question's rules. Keep the source, fresh cursor and stock library together.
 Do not install these rules in a live session. They carry no external
 support and cannot survive changes to the question or its definitions.
+
+## Regress numerical goals from application topology
+
+Use the same Java 21 classpath and run_probe function as the structural
+facts probe, embedded base ff76f76 and driver 5231c03. Run in separate
+processes. The repair experiment temporarily replaces the AMB decision
+function in its own JVM.
+
+```bash
+run_probe ddb-numeric verify
+run_probe ddb-numeric premises
+run_probe ddb-numeric repair
+run_probe ddb-numeric normal first
+run_probe ddb-numeric reverse first
+run_probe ddb-numeric normal
+run_probe ddb-numeric reverse
+run_probe ddb-regress verify
+```
+
+Check the first-answer and exhaustive runs separately. The former sets the
+existing cursor test flag. Both include topology inspection and the backward
+network in timed trials. The table comes from the current question only.
+The AMB adapter maps values to indices using declared source order for the
+same six fixtures. Never transplant such a table between arbitrary networks.
+Inspect two-port counts. The paired arm includes an experimental recovery
+for a stuck one-port strategy. A correct answer with that recovery says
+nothing about the unmodified strategy's ability to consume pairs.
+
+For new networks first verify operator identity, ordered arguments,
+repeated ports, typed domains, source versions and goal ownership. Check
+that an unsupported application can fall back to ordinary execution.
+Compare observations of surviving children and validate every exclusion
+against valid answers. Distinguish TTMS evidence, the AMB withdrawal
+protocol and distributed premise management in hypothesis networks.

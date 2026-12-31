@@ -1,0 +1,40 @@
+;; Each tag is [cell value]. Keep an overestimate of reachable witnesses.
+(define numeric:backward
+  (network [step]
+    (define rows (data:get step :item))
+
+    (define acc (data:get step :acc))
+
+    (define wanted (data:get acc :wanted))
+
+    (define live
+      (data:where-in rows (data:vector :to) wanted))
+
+    (define inputs
+      (data:concat (data:column live :left)
+                   (data:column live :right)))
+
+    (define missing
+      (data:exclude (data:distinct (data:column rows :decision))
+                    (data:column live :decision)))
+
+    (data:record
+      :done
+      (data:record
+        :wanted (data:distinct (data:concat wanted inputs))
+        :blocked (data:concat (data:get acc :blocked) missing)))))
+
+(define numeric:regress
+  (network [question]
+    (define initial
+      (data:record
+        :wanted (data:vector (data:get question :goal))
+        :blocked (data:vector)))
+
+    (define result
+      (query:fold numeric:backward :none initial (data:get question :layers)))
+
+    (data:record :done (data:distinct (data:get result :blocked)))))
+
+(flow:machine
+  (data:record :next numeric:regress :reducers (data:vector numeric:backward)))
