@@ -136,3 +136,30 @@ on the unmodified ff76f76 checkout reproduced the same nine failure
 locations, expectations and actual values after normalizing UUIDs.
 Procedure selection remains an open interoperability issue. The CLI
 experiments run in separate processes from those suites.
+
+## Bounded inference with Datalog
+
+The adapter can also send the same finite transition facts to the existing
+[Leapfrog engine](../semantic_trace/logic.clj). Each node in this query is
+a pair of cell identity and candidate value. A backward edge connects an
+output tag to an input tag from the same possible transition. The stage
+identifies the occurrence of an operation. The following is rule notation.
+
+```prolog
+wanted(T)      :- seed(T).
+wanted(I)      :- edge(O, I), wanted(O).
+supported(S,D) :- row(O, S, D), wanted(O).
+```
+
+All derived terms come from the input. Starting with the goal tag, the
+positive rules run until no new facts appear. Only then does the adapter
+take the difference between candidate and supported decisions for each
+required stage, and remove redundant pairs. Stopping early would make
+absence unsafe as a basis for pruning. The same applies to incomplete
+domains, missing operator descriptions or outdated premise versions.
+
+The resulting exclusion sets matched the Lain fold on all six fixtures.
+In table order starting with all triples the counts were 12, 2, 5, 0,
+3 and 0. No exclusion rejected an answer from exhaustive enumeration.
+This comparison reuses the same host-generated transition rows. It checks
+the inference step only. It measures neither speed nor incremental updates.

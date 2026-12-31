@@ -7,6 +7,7 @@
          '[propagators.experimental.amb.learning :as learning]
          '[propagators.experimental.amb.policy :as policy]
          '[propagators.datastructures.support-collection :as collection]
+         '[propagators.semantic-trace.logic :as logic]
          '[propagators.ids :as ids]
          '[world.primitives :as world] '[search.adapter :as search] '[search.proof :as proof])
 (def path [:machine :ready 0 :state])
@@ -203,12 +204,35 @@
             entries (:entries (derive-rules lib regress cur :pairs))]
         (run fixture choices (amb-table choices entries))))))
 
+;; The domain contains only tagged values already present in the input.
+;; A stage distinguishes the uses of a decision in different applications.
+(def demand-rules [{:head [:wanted [:t]] :body [[:seed [:t]]]}
+                   {:head [:wanted [:i]] :body [[:edge [:o :i]] [:wanted [:o]]]}
+                   {:head [:supported [:stage :d]] :body [[:row [:o :stage :d]] [:wanted [:o]]]}])
+(defn check-datalog [lib regress]
+  (doseq [f cases/cases]
+    (let [cur (search/cursor lib (cases/source f))
+          {:keys [goal layers]} (model lib cur)
+          rows (into #{} (mapcat (fn [[i xs]] (map (fn [x] [(:to x) i (:decision x)]) xs)) (map-indexed vector layers)))
+          edges (set (for [r (mapcat identity layers) k [:left :right]] [(:to r) (k r)]))
+          answer (logic/run {:seed #{[goal]} :edge edges :row rows} demand-rules)
+          live (:supported answer)
+          ;; Complement only after the positive least fixed point completes.
+          missing (set (for [[_ i d] rows :when (and (seq d) (not (contains? live [i d])))] d))
+          minimal (set (remove (fn [d] (and (= 2 (count d)) (some #(missing (conj {} %)) d))) missing))
+          prior (:entries (derive-rules lib regress cur :pairs))]
+      (assert (some? prior))
+      (assert (= minimal (set (keys prior))))
+      (assert (cases/sound? {:outputs (get-in cur (conj path :outputs)) :knowledge (zipmap minimal (repeat #{}))} (cases/oracle f)))
+      (prn (:case f) :matches true :blocked (count minimal) :wanted (count (:wanted answer))))))
+
 (try
   (let [lib (search/prepare) regress (prepare-numeric lib)]
     (if (= "first" (second *command-line-args*))
       (check lib regress :first (cases/source (first cases/cases)) [[3 4 5]])
       (case (first *command-line-args*)
         "premises" (do (check-premises regress) (check-amb lib regress))
+        "datalog" (check-datalog lib regress)
         "repair" (check-repair lib regress)
         (run-numeric lib regress))))
   (finally (shutdown-agents)))

@@ -194,6 +194,7 @@ function in its own JVM.
 
 ```bash
 run_probe ddb-numeric verify
+run_probe ddb-numeric datalog
 run_probe ddb-numeric premises
 run_probe ddb-numeric repair
 run_probe ddb-numeric normal first
