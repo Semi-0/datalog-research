@@ -118,6 +118,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline',type=Path)
     parser.add_argument('candidate',type=Path)
+    parser.add_argument('--shared-facts',action='store_true',
+                        help='Also test declaration sharing on the candidate in isolated JVMs')
     parser.add_argument('--full',action='store_true',help='include production tests and first-triple comparison')
     parser.add_argument('--driver',default=config('driver'))
     parser.add_argument('--classpath',default=config('classpath'))
@@ -196,6 +198,21 @@ def main():
                 parts = [float(x) for x in r['cpu_pct_by_run'].split()]
                 flag = ' mixed' if min(parts)<0<max(parts) else (' slower' if min(parts)>0 else '')
                 note(f"| {name} | {r['n']} | {r['base_B']} | {r['new_B']} | {r['paired_B_pct']}% | {r['paired_cpu_pct']}% | {r['cpu_pct_by_run']}{flag} |")
+        if args.shared_facts:
+            note('\n## Closure declaration replay on the candidate')
+            for phase in ('check','bench'):
+                path = out/('shared-'+phase+'.log')
+                with path.open('w') as log, path.with_suffix('.err').open('w') as err:
+                    sp.run([java,'-Xms512m','-Xmx4g','-XX:ActiveProcessorCount=2','-cp',cp,
+                            'clojure.main',HERE/'ddb-shared.clj',phase],
+                           cwd=trees[1],stdout=log,stderr=err,check=True,timeout=900)
+                data = path.read_text()
+                if phase=='check':
+                    require(':verified :fresh-questions' in data, 'Incomplete replay verification')
+                    note('Fresh question replay and changed binding controls passed.')
+                else:
+                    require(data.count(':trial ') == 15, 'Incomplete declaration benchmark')
+                    note('Medians list hits, allocated bytes, CPU ns and elapsed ns. Wins count allocation and CPU improvements against stock.\n\n```\n'+data.strip()+'\n```')
         require(before==[snapshot(t) for t in trees+[driver]],'Checkout changed during comparison')
         note('\nMeasurements complete. Review increases and mixed timing before accepting changes.')
     except BaseException as e:
