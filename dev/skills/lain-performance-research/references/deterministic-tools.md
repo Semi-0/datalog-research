@@ -263,6 +263,31 @@ static and learned exclusions and the opaque controls. Use the same
 stopping rule for comparisons with AMB. Only compare common questions.
 Costs include rule derivation per solve from a prepared cursor.
 
+## Extend the hypothesis domain incrementally
+
+Use the same pinned driver and launcher. From the experiment checkout,
+set `skill="$PWD/dev/skills/lain-performance-research"` for the helper
+above. The [incremental experiment](../scripts/ddb-incremental.clj)
+measures a sequence of offers starting with an unsampled open model.
+Run each order in a fresh JVM. These commands exercise fixed arithmetic
+fixtures only and leave normal solver requests unchanged.
+
+```bash
+run_probe ddb-default incremental verify
+run_probe ddb-default incremental normal 5
+run_probe ddb-default incremental reverse 5
+```
+
+Append a case name to a timed command to limit the run to `first`, `chain`,
+`hidden`, `independent` or `earlier`. A sample line gives case, round,
+arm, thread bytes, thread CPU ns and elapsed ns. Compare `fresh` with
+`delta` to measure the benefit of considering only new combinations.
+Compare `delta` with `reuse` to isolate the extra effect of direct learned
+nogoods. Each trace row gives tells, recoveries, hits and retained proofs
+after one proposal. Verification checks actual TTMS evidence, ordered
+answers, the first witness, changed premise versions and exhaustion.
+Keep negative controls in place before expanding the eligible language.
+
 ## Share learned facts between two local JVMs
 
 The [peer experiment](../scripts/ddb-sharing.clj) uses a prepared static
