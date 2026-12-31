@@ -1,0 +1,55 @@
+;; Only used when structural rows rule out part of the last domain.
+;; Run the original proposer on a hit so its proof remains authoritative.
+(define adaptive:gate
+  (network [s]
+    (define frame (data:peek (data:get s :stack)))
+    (define source (data:get frame :source))
+    (define label (data:first (data:get frame :remaining)))
+    (define prefix (data:put (data:get frame :prefix) source label))
+    (define here (data:get s :situation))
+    (define port (data:get (data:get s :ports) source))
+    (define matched (proof:match port here prefix))
+    (define learned (proof:match (data:get s :knowledge) here prefix))
+    (define original (data:get (data:get s :inverse) :delegate))
+    (flow:next s :next
+      (data:pick (data:equal? :none matched)
+        (data:pick (data:equal? :none learned) adaptive:offset original)
+        original))))
+
+;; Evaluate the inverse in this choice activation. The stage and result
+;; stay in the original World. Neither selector receives a speculative tell.
+(define adaptive:offset
+  (network [s]
+    (define stack (data:get s :stack))
+    (define frame (data:peek stack))
+    (define remaining (data:get frame :remaining))
+    (define label (data:first remaining))
+    (define rule (data:get s :inverse))
+    (define here (data:get s :situation))
+    (define stage-observation (observe here (data:get rule :input)))
+    (define target-observation (observe here (data:get (data:get s :test) :goal)))
+    (define offset (data:get (data:get rule :offsets) label))
+    (define ready
+      (data:pick (data:equal? :ready (data:get stage-observation :status))
+        (data:equal? :ready (data:get target-observation :status)) false))
+    (define fallback (data:record :value 0))
+    (define wanted
+      (- (data:get (data:pick ready target-observation fallback) :value)
+         (data:get (data:pick ready stage-observation fallback) :value)))
+    (define reject
+      (data:pick ready
+        (data:pick (data:equal? :none offset) false (not (data:equal? offset wanted)))
+        false))
+    (define literals (data:put (data:get frame :prefix) (data:get frame :source) label))
+    (define evidence
+      (data:index (data:concat (data:get stage-observation :evidence) (data:get target-observation :evidence)) :source))
+    (define external (data:without evidence (data:keys literals)))
+    (define proof
+      (data:record :kind :failure :root-id (data:get frame :root-id)
+                   :literals literals :context (data:set (data:vals external))))
+    (define tail (data:put frame :remaining (data:rest remaining)))
+    (flow:next s
+      :stack (data:pick reject (data:add (data:pop stack) tail) stack)
+      :assignment literals
+      :proof (data:pick reject proof :none)
+      :next (data:pick reject reuse-nogood (data:get rule :delegate)))))

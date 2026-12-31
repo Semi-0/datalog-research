@@ -1,0 +1,48 @@
+(choose a)
+(choose b)
+(choose c)
+(choose d)
+
+(define first-stage (a 5))
+
+(define second-stage (b first-stage))
+
+(define third-stage (c second-stage))
+
+(define result (d third-stage))
+
+(<-> result 15)
+
+(console:out result)
+
+(define a
+  ((hypo-net 'one) [x]
+    (+ x 1)))
+
+(define a
+  ((hypo-net 'ten) [x]
+    (+ x 10)))
+
+(define b
+  ((hypo-net 'eighty) [x]
+    (+ x 80)))
+
+(define c
+  ((hypo-net 'one) [x]
+    (+ x 1)))
+
+(define c
+  ((hypo-net 'ten) [x]
+    (+ x 10)))
+
+(define d
+  ((hypo-net 'hundred) [x]
+    (- x 100)))
+
+(define d
+  ((hypo-net 'minus-one) [x]
+    (- x 1)))
+
+(define b
+  ((hypo-net 'identity) [x]
+    (+ x 0)))

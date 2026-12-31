@@ -281,6 +281,17 @@ run_probe ddb-default local replay normal
 run_probe ddb-default local replay reverse
 ```
 
+For [adaptive inverse propagation](../../../../propagators/doc/2026-12-31-ddb-adaptive.md)
+use the same pinned driver. The three modes rotate in both orders.
+Choose a multiple of three trials to balance positions. Verify the
+partial-coverage case as well as the fully pruned and nested chains.
+
+```bash
+run_probe ddb-default local adaptive "$skill/scripts/local-partial.lain"
+run_probe ddb-default local bench normal 6
+run_probe ddb-default local bench reverse 6
+```
+
 ## Extend the hypothesis domain incrementally
 
 Use the same pinned driver and launcher. From the experiment checkout,

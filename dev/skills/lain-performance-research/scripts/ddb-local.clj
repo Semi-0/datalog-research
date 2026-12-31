@@ -8,6 +8,12 @@
   (let [lib (world/source (:lib env) "local-choices" (slurp local-file))]
     (assoc env :lib lib :local (session/binding-value lib 'local:choose))))
 
+(def adaptive-file (sibling "ddb-adaptive.lain"))
+(defn adaptive-lib [env]
+  (let [lib (world/source (:lib env) "adaptive" (slurp adaptive-file))]
+    (assoc env :lib lib :gate (session/binding-value lib 'adaptive:gate)
+           :offset (session/binding-value lib 'adaptive:offset))))
+
 (defn local-text [forms] (str/join "\n" (map pr-str forms)))
 
 (defn local-header [lib forms arm]
@@ -21,7 +27,8 @@
         call (some #(when (= result (second %)) (nth % 2)) defs)
         last-input (when (and (seq? call) (= (last names) (first call))
                               (= 2 (count call)) (symbol? (second call))) (second call))
-        inverse? (and (= arm :local) (or numeric last-input))
+        inverse? (or (and (= arm :local) (or numeric last-input))
+                     (and (= arm :adaptive) numeric))
         ;; Each number has its own inverse demand. Only the second choice
         ;; can see a settled demand under this ordering.
         other (gensym "other")
@@ -46,6 +53,8 @@
               (throw (ex-info "Expected local choices and one named wire or sum" {})))
             (model/watch lib (local-text question)))]
     (cond-> (assoc m :numeric? numeric :demand (when inverse? (get-in m [:ports demand])))
+      (and (= arm :adaptive) last-input (not numeric))
+      (assoc :inverse-input (get-in m [:ports last-input]))
       numeric
       (update :session session/extend-session
               (session/session-extension
@@ -64,29 +73,49 @@
                  (update :numeric-offers (fnil conj []) form)))
     (throw (ex-info "Unexpected live offer" {:form form}))))
 
+(defn structural-coverage? [{:keys [choices ports]}]
+  ;; Sufficient, deliberately conservative. Single-literal proofs from
+  ;; this revision must leave at most one tuple. This only bypasses an
+  ;; optimization. The normal selector still checks each proof in its World.
+  (and ports
+       (every? (fn [{:keys [cell values]}]
+                 (let [entries (get-in ports [cell :entries])]
+                   (not (next (remove #(contains? entries {cell %}) values)))))
+               choices)))
+
+(defn offsets [{:keys [choices implementations]}]
+  (into {} (for [form implementations
+                 :let [{:keys [name label op k]} (operation form)]
+                 :when (and (= name (last choices)) (#{'+ '-} op))]
+             [label (if (= op '+) k (- k))])))
+
 (defn local-route [env cur]
   (let [routed (route env nil cur)
-        {:keys [port offsets]} (:local cur)]
-    (if (and port (or (= :numeric offsets) (seq offsets)))
-      (update-in routed ready
-                 (fn [s]
-                   (let [i (dec (count (:choices s)))]
-                     (-> s
-                         (assoc :inverse {:port port :offsets offsets
-                                          :delegate (get-in s [:choices i :choose])})
-                         (assoc-in [:choices i :choose] (:local env))))))
+        state (get-in routed ready)
+        {:keys [input port] :as rule} (:local cur)
+        choices (:choices state)
+        final (peek choices)
+        inverse (cond
+                  port (:offsets rule)
+                  (and input (seq (:values final)) (not (structural-coverage? state)))
+                  (offsets (:source rule)))]
+    (if (or (= :numeric inverse) (seq inverse))
+      (let [selector (cond port (:local env)
+                           (:ports state) (:gate env)
+                           :else (:offset env))]
+        (assoc-in routed ready
+                  (-> state
+                      (assoc :inverse {:port port :input input :offsets inverse :delegate (:choose final)})
+                      (assoc-in [:choices (dec (count choices)) :choose] selector))))
       routed)))
 
 (defn local-snapshot [m]
   (cond-> (model/snapshot m)
     (:numeric? m) (assoc-in [:revision :numeric-offers] (:numeric-offers m))
-    (:demand m)
-    (assoc :local {:port (:demand m)
-                   :offsets (if (:numeric? m) :numeric
-                                (into {} (for [form (:implementations m)
-                                               :let [{:keys [name label op k]} (operation form)]
-                                               :when (and (= name (last (:choices m))) (#{'+ '-} op))]
-                                           [label (if (= op '+) k (- k))])))})))
+    (:inverse-input m) (assoc :local {:input (:inverse-input m)
+                                      :source (select-keys m [:choices :implementations])})
+    (:demand m) (assoc :local {:port (:demand m)
+                               :offsets (if (:numeric? m) :numeric (offsets m))})))
 
 (defn domain-items [[op name values :as form]]
   (if (= 'domain op)
@@ -125,8 +154,11 @@
       "check" (do (load-file (str (sibling "ddb-local-check.clj"))) (local-controls env))
       "replay" (do (load-file (str (sibling "ddb-local-check.clj"))) (replay-check (first opts) 5))
       "bench" ((load-file (str (sibling "ddb-local-check.clj"))) env opts)
-      (with-open [r (io/reader (if (= file "-") *in* file))]
-        (let [{:keys [trace console]} (local-run (local-lib env) :local (#'stream/lines r))]
-          (doseq [lines console] (run! prn lines))
-          (prn (select-keys (peek trace) [:status :answers])))))))
+      (let [adaptive? (= file "adaptive")
+            input (if adaptive? (first opts) file)
+            library (cond-> (local-lib env) adaptive? adaptive-lib)]
+        (with-open [r (io/reader (if (= input "-") *in* input))]
+          (let [{:keys [trace console]} (local-run library (if adaptive? :adaptive :local) (#'stream/lines r))]
+            (doseq [lines console] (run! prn lines))
+            (prn (select-keys (peek trace) [:status :answers]))))))))
 local-main
