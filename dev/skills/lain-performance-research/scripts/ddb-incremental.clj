@@ -1,13 +1,20 @@
-;; One immutable question per trial. Only the closed arithmetic fixtures
-;; below are eligible. No proof or answer leaves that question.
+;; Compare the actual live dispatch with replay from the same open question.
 (require '[clojure.java.io :as io] '[clojure.string :as str]
-         '[search.adapter :as search] '[search.model :as model]
-         '[search.hypotheses :as hypo] '[world.primitives :as world]
-         '[propagators.compiler-2.session :as session])
+         '[search.model :as model] '[search.adapter :as search] '[search.stream :as stream]
+         '[propagators.experimental.amb.observation :as obs]
+         '[propagators.compiler-2.session :as session] '[world.primitives :as world])
 
-(def inc-ready [:machine :ready 0 :state])
+;; Loaded by ddb-default after its ddb-resume component.
+(declare inc-ready resume importable appended local-value?)
+
 (defn question [header src]
   {:header header :offers (model/implementations src)})
+
+(defn family [args options]
+  (question (str "(ddb:open f) (define inc5 (network [n] (+ n 5)))"
+                 "(define result (f " args ")) (<-> result 15) (ddb:solve-all result)")
+            (apply str (for [[label body] options]
+                         (str "(define f ((hypo-net '" label ") [x" (when (= args "5 10") " y") "] " body "))")))))
 
 (defn workloads []
   (let [source (slurp (io/resource "examples/open.lain"))
@@ -25,85 +32,46 @@
                (define g ((hypo-net 'ten) [x] (+ x 10)))
                (define g ((hypo-net 'triple) [x] (* x 3)))"]
     (array-map
+     :mixed-live (family "5" [["bad" "(if (< x 9) (* x 2) x)"]
+                              ["shared" "(+ (inc5 x) 5)"]
+                              ["nested" "((network [v] (+ v 10)) x)"]
+                              ["list" "(car (list (+ x 10)))"]
+                              ["wire" "(let-cell [out] (<-> (+ x 10) out) out)"]
+                              ["slot" "(let-cell [obj spare] (p:slot 'fun (network [u] (+ u 10)) obj) (p:slot 'spare spare obj) ((p:slot 'fun obj) x))"]])
+     :multi (family "5 10" [["bad" "(- x y)"] ["sum" "(+ x y)"] ["also" "(if (< x y) (+ y x) x)"]])
      :first (question chain source)
      :chain (question all (str source extra))
      :hidden (question all (str (str/replace source "(+ x 1)" "(+ (+ x 1) 0)") extra))
      :independent (question independent (str left right))
      :earlier (question independent (str left right "(define f ((hypo-net 'triple) [x] (* x 3)))")))))
 
-(defn restrict-choice [m form]
-  ;; The new tuples have exactly the newly appended label at its port.
-  ;; Keep all the real guarded closures in the graph for inspection.
-  (let [{:keys [name label]} (hypo/candidate form)]
-    (-> m
-        (assoc-in [:labels name] [label])
-        (update :implementations
-                #(filterv (fn [x] (or (not= name (second x)) (= x form))) %)))))
+(defn inspect-domains [m w]
+  (doseq [family (:choices m)]
+    (let [port (get-in m [:ports (get-in m [:options family])])
+          labels (mapv second (get-in m [:labels family]))
+          view (obs/list-snapshot (world/network w) port)]
+      (assert (and (:ready? view) (= labels (:items view)))))))
 
-(defn ordered-union [m prior new]
-  (let [domains (mapv #(mapv second (get-in m [:labels %])) (:choices m))
-        rank (fn [tuple] (mapv (fn [v x] (.indexOf ^java.util.List v x)) domains tuple))]
-    (vec (sort-by rank (into prior new)))))
-
-(defn importable [s bank]
-  (let [w (get-in s [:situation :world])
-        allowed (into {} (for [{:keys [cell values]} (:choices s)] [cell (set values)]))]
-    (into {} (filter (fn [[row context]]
-                       (and (seq row) (every? (fn [[id v]] (contains? (get allowed id) v)) row)
-                            (world/current-evidence? (world/network w) context))) bank))))
-
-(defn observe-learning [events saved facts hits]
-  ;; A real DDB recovery goes directly to learn-nogood. Resolution also
-  ;; visits learn-nogood but cannot export its conclusion to a wider domain.
-  (let [failed (volatile! false)]
-    (fn [id state]
-      (case (get events id)
-        :failed (vreset! failed true)
-        :learn (when @failed
-                 (vreset! failed false)
-                 (let [{:keys [literals context]} (:proof state)]
-                   ;; Full assignments never match any future slice.
-                   (when (< 0 (count literals) (count (:choices state)))
-                     (vswap! facts assoc literals context))))
-        :reuse (when (contains? saved (get-in state [:proof :literals])) (vswap! hits inc))
-        nil))))
-
-(defn revision [job arm m previous form]
-  (let [{:keys [env events solve-fn route-fn]} job
-        delta? (not= arm :fresh)
-        sliced (if delta? (restrict-choice m form) m)
-        cur (model/snapshot sliced)
-        routed (route-fn env nil cur)
-        state (get-in routed inc-ready)
-        memory? (= arm :reuse)
-        saved (when memory? (importable state (:bank previous)))
-        facts (volatile! (:bank previous))
-        hits (volatile! 0)
-        out (if memory?
-              (binding [search/*event* (observe-learning events saved facts hits)]
-                (solve-fn (assoc-in routed (into inc-ready [:knowledge :entries]) saved)))
-              (solve-fn routed))
-        complete (if delta? (ordered-union m (:answers previous) (:answers out)) (:answers out))
-        report (assoc out :answers complete)
-        _ (model/publish m cur report)]
-    (assert (#{:open :satisfied} (:status out)))
-    {:m m :bank @facts :answers complete
-     :row (assoc (select-keys report [:answers :status :tells :recoveries :pruned])
-                 :hits @hits :saved (count saved) :bank (count @facts))}))
-
-(defn stream-trial [job spec arm]
-  (let [base (model/watch (get-in job [:env :lib]) (:header spec))]
-    (loop [previous {:m base :answers [] :bank {}} xs (:offers spec) trace []]
+(defn stream-trial [{:keys [env solve-fn route-fn inspect]} spec arm]
+  (let [lib (:lib env)
+        run (resume lib #(route-fn env nil %) solve-fn arm)]
+    (loop [m (model/watch lib (:header spec)) xs (:offers spec) trace []]
       (if-let [form (first xs)]
-        (let [m (model/offer (:m previous) form)
-              step (if (and (not= arm :fresh) (some #(empty? (get-in m [:labels %])) (:choices m)))
-                     ;; The product is empty. Keep the newly installed graph,
-                     ;; ready for the first offer completing the product.
-                     (assoc previous :m m :row {:status :open :answers [] :tells 0 :recoveries 0
-                                                :pruned 0 :hits 0 :bank 0 :saved 0})
-                     (revision job arm m previous form))
-              rows (conj trace (:row step))]
-          (if (= :satisfied (:status (:row step))) rows (recur step (next xs) rows)))
+        (let [m (model/offer m form)
+              cur (model/snapshot m)
+              out (if inspect
+                    (let [observer search/*event*]
+                      (inspect-domains m (get-in cur (into inc-ready [:situation :world])))
+                      (binding [search/*event* (fn [id state]
+                                                 (when (= id inspect)
+                                                   (inspect-domains m (get-in state [:situation :world])))
+                                                 (observer id state))]
+                        (run cur)))
+                    (run cur))
+              _ (model/publish m cur out)
+              row (merge (select-keys out [:answers :status :tells :recoveries :pruned]) (meta out))
+              rows (conj trace row)]
+          (if (= :satisfied (:status out)) rows (recur m (next xs) rows)))
         trace))))
 
 (defn aggregate [trace]
@@ -138,7 +106,7 @@
                                          (assert (and (= arm :fresh) (= old support)))
                                          (vswap! answered assoc tuple support)))))]
                      (binding [search/*event* inspect] ((:solve-fn job) cur))))
-        trace (stream-trial (assoc job :solve-fn observed) spec arm)]
+        trace (stream-trial (assoc job :solve-fn observed :inspect id) spec arm)]
     (assert (= (set (:answers (peek trace))) (set (keys @answered))))
     @answered))
 
@@ -165,17 +133,56 @@
     (assert (empty? (importable other {row context})))
     (assert (= '[[ten ten]] (:answers ((:solve-fn job) wide))))))
 
-(defn measure-streams [env route-fn tools [order n only]]
+(defn check-streams [{:keys [env solve-fn route-fn]}]
   (let [lib (:lib env)
-        events (into {} (for [[k name] [[:failed 'ddb] [:learn 'learn-nogood] [:reuse 'reuse-nogood]]]
-                          [(:compiler-2/declaration-id (session/binding-value lib name)) k]))
-        job {:env env :events events :solve-fn (:solve tools) :route-fn route-fn}
+        fresh #(solve-fn (route-fn env nil %))
+        solver #(resume lib (partial route-fn env nil) solve-fn :reuse)
+        solve (solver)
+        src "(ddb:open f) (define result (f 5)) (<-> result 15) (define report (ddb:solve-all result))"
+        root (model/watch lib src)
+        [a b c d] (model/implementations
+                   "(define f ((hypo-net 'bad) [x] x))
+                    (define f ((hypo-net 'ten) [x] (+ x 10)))
+                    (define f ((hypo-net 'triple) [x] (* x 3)))
+                    (define f ((hypo-net 'late) [x] (missing x)))")
+        branch #(model/snapshot (reduce model/offer root %))
+        check (fn [cur slice]
+                (let [got (solve cur)
+                      fields [:status :answers]]
+                  (assert (= slice (:slice (meta got))))
+                  (assert (= (select-keys (fresh cur) fields) (select-keys got fields)))
+                  got))]
+    (assert (nil? (appended [['a]] [['b 'a]])))
+    (assert (nil? (appended [['a] ['b]] [['a 'c] ['b 'd]])))
+    (assert (not (local-value? '#{x} '(cell:reference x))))
+    (assert (not (local-value? '#{x} '(console:out x))))
+    (check (branch [a]) nil)
+    (check (branch [a b]) 0)
+    ;; Same frame and labels, different first body in an immutable sibling.
+    (let [other (first (model/implementations "(define f ((hypo-net 'bad) [x] (+ x 10)))"))]
+      (assert (= '[[bad] [ten] [triple]] (:answers (check (branch [other b c]) nil)))))
+    (assert (= :pending (:status (check (branch [a b c d]) nil))))
+    (check (branch [a b]) nil)
+    (assert (= :completed (:status (check (model/snapshot (model/close (reduce model/offer root [a b c]) 'result)) nil))))
+    (let [run (fn [f text]
+                (with-open [r (io/reader (java.io.StringReader. text))]
+                  (with-out-str (stream/run lib r f))))
+          chain (slurp (io/resource "examples/open.lain"))
+          offers (str/join "\n" (map pr-str [a b c]))]
+      (doseq [text [chain (str/replace chain "console:out result" "console:out b")
+                    (str src " (console:out (p:slot 'answers report)) " offers " (ddb:close result)")
+                    (str src " (console:out (p:slot 'tells report)) " offers " (ddb:close result)")
+                    (str src " " (pr-str a) " (ddb:close result)")]]
+        (assert (= (run fresh text) (run (solver) text)))))))
+
+(defn measure-streams [env route-fn tools [order n only]]
+  (let [job {:env env :solve-fn (:solve tools) :route-fn route-fn}
         arms [:fresh :delta :reuse]
         trials (if (= "verify" order) 0 (parse-long (or n "5")))
         cases (filter #(or (nil? only) (= only (name (first %)))) (workloads))]
-    (assert (and (#{"normal" "reverse" "verify"} order) (= 3 (count events)) (seq cases)
+    (assert (and (#{"normal" "reverse" "verify"} order) (seq cases)
                  (or (= "verify" order) (pos-int? trials))))
-    (when (zero? trials) (check-exhaustion job))
+    (when (zero? trials) (check-exhaustion job) (check-streams job))
     (doseq [[k spec] cases]
       (when (zero? trials) (assert (apply = (map #(inspect-trial job spec %) arms)) k))
       (let [run #(stream-trial job spec %)
@@ -183,14 +190,17 @@
             observations (fn [a] (mapv #(select-keys % [:answers :status]) (control a)))]
         (assert (apply = (map observations arms)) [k control])
         (let [oracle (case k
+                       :mixed-live '[[shared] [nested] [list] [wire] [slot]]
+                       :multi '[[sum] [also]]
                        :first '[[plus-ten triple minus-three]]
                        (:chain :hidden) '[[plus-ten double plus-twelve] [plus-ten triple minus-three]]
                        :independent '[[ten ten] [ten triple]]
                        :earlier '[[ten ten] [ten triple] [triple ten] [triple triple]])]
           (assert (= oracle (:answers (peek (:fresh control)))))
-          (assert (= (case k :independent 6 :earlier 8 0) (:hits (aggregate (:reuse control))))))
+          (assert (some :slice (:reuse control)))
+          (assert (= (case k :independent 8 :earlier 10 0) (:hits (aggregate (:reuse control))))))
         (doseq [arm arms] (prn :case k arm (aggregate (control arm))))
-        (prn :trace k (mapv (fn [row] (mapv row [:tells :recoveries :hits :bank])) (:reuse control)))
+        (prn :trace k (mapv (fn [row] (mapv row [:tells :recoveries :hits :bank :slice])) (:reuse control)))
         (flush)
         (when (pos? trials)
           (doseq [i (range -2 trials)

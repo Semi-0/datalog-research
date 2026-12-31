@@ -159,8 +159,10 @@
                     (into {} (for [a arms] [a (median-cost (map a measured))])))})
       (flush))))
 
+(def resume (component "ddb-resume.clj"))
+
 (defn live [env input]
-  (stream/run (:lib env) input #((:solve tools) (route env nil %))))
+  (stream/run (:lib env) input (resume (:lib env) #(route env nil %) (:solve tools) :reuse)))
 
 (defn verify-open [env]
   (let [source (slurp (io/resource "examples/open.lain"))
