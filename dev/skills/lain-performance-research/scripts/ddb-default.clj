@@ -53,12 +53,23 @@
        :else (throw (ex-info "Unknown arm" {:arm arm}))))))
 
 (defn questions []
-  (let [{:keys [chain mixed paired]} hypotheses]
+  (let [{:keys [chain mixed paired]} hypotheses
+        wire (slurp (io/resource "examples/solve-cell.lain"))]
     (concat
      [[:four (:four numerical) [[4]]]
       [:first (cases/source (first cases/cases)) [[3 4 5]]]]
      (for [f cases/cases] [(:case f) (cases/source f) (cases/oracle f) f])
-     [[:chain chain '[[plus-ten triple minus-four]]]
+     [[:cell wire '[[plus-ten triple minus-four]]]
+      [:cell-reverse (str/replace wire "(<-> result 41)" "(<-> 44 result)") '[[plus-ten triple minus-one]]]
+      [:cell-unsat (str/replace wire "41)" "42)") []]
+      [:cell-paired (-> wire (str/replace "minus-four" "minus-thirty-four")
+                        (str/replace "x 4)" "x 34)") (str/replace "41)" "11)"))
+       '[[plus-one double minus-one] [plus-ten triple minus-thirty-four]]]
+      [:cell-opaque (str/replace wire "(+ x 1)" "(+ (+ x 1) 0)") '[[plus-ten triple minus-four]]]
+      [:cell-stages (-> wire (str/replace "(define result" "(define initial (a 5)) (define middle (b initial)) (define result")
+                        (str/replace "(c (b (a 5)))" "(c middle)"))
+       '[[plus-ten triple minus-four]]]
+      [:chain chain '[[plus-ten triple minus-four]]]
       [:paired paired '[[plus-one double minus-one] [plus-ten triple minus-thirty-four]]]
       [:mixed mixed '[[a1 b1 c2] [a1 b2 c1] [a2 b1 c1]]]
       [:chain-unsat (str/replace chain "41)" "42)") []]
@@ -122,8 +133,15 @@
     (assert (every? #(cases/sound? % oracle) (vals results)))
     (when-not (= label :first)
       (verify-coverage (get-in cur ready) (merge rows (:knowledge candidate)) oracle))
-    (when (#{:opaque :chain-opaque :skip} label)
+    (when (#{:opaque :chain-opaque :cell-opaque :skip} label)
       (assert (and (nil? rows) (= baseline previous candidate))))
+    (when (#{:cell :cell-reverse :cell-unsat :cell-stages :cell-paired} label)
+      (let [s (get-in cur ready)
+            target (world/observe (get-in s [:situation :world]) (get-in s [:test :goal]))]
+        (assert (and (get-in s [:test :wire]) (seq rows) (seq (:evidence target))
+                     (every? #{(:evidence target)} (vals rows))
+                     (= (case label :cell-unsat 0 :cell-paired 6 3) (:tells candidate))
+                     (zero? (:recoveries candidate))) label)))
     (when (#{:four :first :chain :pythagorean :paired} label) (assert (seq rows) label))
     (let [warm (if (zero? trials) 0 3)
           turns (for [r (range (+ warm (max 1 trials)))]

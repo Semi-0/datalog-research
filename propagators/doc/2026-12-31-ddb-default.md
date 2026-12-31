@@ -162,3 +162,23 @@ The cost vectors give cumulative bytes and CPU nanoseconds. The tells
 vector gives World, shared and upstream child counts in order. Static
 counts include excluded literals and pairs. Learned counts refer to
 the final upstream dynamic table after subsumption.
+
+## Follow-up · solve at a named output
+
+Use the [wired model and World driver](https://github.com/Semi-0/heuristic/blob/1e9986021fc14ca3dbd077974a8071c646495311/experiments/world-search/examples/solve-cell.lain)
+with the [probe commands](../../dev/skills/lain-performance-research/references/deterministic-tools.md#solve-a-research-question-and-compare-strategies).
+The model names the last application, connects it with `(<-> result 41)`
+and asks `(ddb:solve result)`. The driver supplies the endpoint and
+the fixed source ID. The recognizer reads the target from the World
+and carries its versioned evidence into each structural exclusion.
+The selected closures must still jointly support the result. The
+recognizer accepts one supported wire and a bounded chain of arithmetic
+definitions. Unsupported networks continue through World search.
+
+Java 21 verification covered all 21 fixtures, including six new cell
+cases. Ordinary search took 14 tells in each new case. Upstream search
+took three at 41, three with the reversed wire at 44, zero for impossible
+42, six for two valid chains, three with named intermediate results and
+14 for the opaque control. Ordered answers, surviving observations and
+coverage checks passed. These counts describe the search tree. The
+earlier timing and allocation measurements above predate this change.
