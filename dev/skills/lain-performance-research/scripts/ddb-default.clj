@@ -1,7 +1,7 @@
 ;; Isolated research entry point. The World and AMB libraries stay unchanged.
 (require '[clojure.java.io :as io] '[clojure.string :as str]
          '[benchmarks.cases :as cases] '[benchmarks.first-answer :as first-answer]
-         '[search.adapter :as search]
+         '[search.adapter :as search] '[search.stream :as stream] '[propagators.compiler-2.language.reader :as reader]
          '[world.primitives :as world] '[propagators.compiler-2.session :as session]
          '[examples.lain.amb.repair-enumeration :as repair]
          '[examples.lain.amb.learning-checkpoint-benchmark :as bench]
@@ -159,21 +159,42 @@
                     (into {} (for [a arms] [a (median-cost (map a measured))])))})
       (flush))))
 
+(defn live [env input]
+  (stream/run (:lib env) input #((:solve tools) (route env nil %))))
+
+(defn verify-open [env]
+  (let [source (slurp (io/resource "examples/open.lain"))
+        run (fn [text]
+              (with-open [r (io/reader (java.io.StringReader. text))]
+                (binding [*out* (java.io.StringWriter.)] (live env r))))
+        witness (run source)
+        all (run (str (-> source (str/replace "ddb:solve" "ddb:solve-all")
+                          (str/replace "(console:out result)" ""))
+                      "\n(ddb:close result)"))]
+    (assert (= '[:satisfied [[plus-ten triple minus-three]] 3]
+               ((juxt :status :answers :tells) witness)))
+    (assert (= (select-keys witness [:answers :tells]) (select-keys all [:answers :tells])))
+    (assert (= :completed (:status all)))))
+
 (try
   (let [[mode n only] *command-line-args*
         env (prepare-default)]
     (cond
+      (= mode "-") (live env (io/reader *in*))
       (= mode "first-control") (first-control)
       (#{"verify" "normal" "reverse"} mode)
       (let [qs (filter #(or (nil? only) (= only (name (first %)))) (questions))
             trials (if (= mode "verify") 0 (parse-long (or n "9")))]
         (assert (and (seq qs) (or (= mode "verify") (pos-int? trials))))
-        (doseq [q qs] (compare-question env q trials (= mode "reverse"))))
+        (doseq [q qs] (compare-question env q trials (= mode "reverse")))
+        (when (and (= mode "verify") (nil? only)) (verify-open env)))
       :else
-      (let [src (if mode (slurp mode) (cases/source (first cases/cases)))
-            cur (search/cursor (:lib env) src)
-            routed (route env src cur)
-            out ((:solve tools) routed)]
-        (prn (assoc (select-keys out [:status :answers :tells :recoveries :pruned])
-                    :strategy (if (identical? cur routed) :world :upstream))))))
+      (let [src (if mode (slurp mode) (cases/source (first cases/cases)))]
+        (if (= 'ddb:open (ffirst (reader/source-forms src)))
+          (with-open [input (io/reader (java.io.StringReader. src))] (live env input))
+          (let [cur (search/cursor (:lib env) src)
+                routed (route env src cur)
+                out ((:solve tools) routed)]
+            (prn (assoc (select-keys out [:status :answers :tells :recoveries :pruned])
+                        :strategy (if (identical? cur routed) :world :upstream))))))))
   (finally (shutdown-agents)))

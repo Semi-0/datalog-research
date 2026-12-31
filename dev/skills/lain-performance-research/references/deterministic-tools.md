@@ -242,7 +242,7 @@ over pipes. Count duplicated branch work before considering speed claims.
 ## Solve a research question and compare strategies
 
 Use the Java 21 classpath and run_probe helper above with World driver
-1e9986021fc14ca3dbd077974a8071c646495311. The [research launcher](../scripts/ddb-default.clj) places structural
+b4dcdd0c0aa12dd9325a5e52f77e3e66d91b8f3f. The [research launcher](../scripts/ddb-default.clj) places structural
 exclusions at upstream choices when it can derive them. Otherwise it keeps
 ordinary World search. Pass a file containing one supported World question.
 With no arguments it solves both Pythagorean triples. This entry point
@@ -251,6 +251,7 @@ leaves the installed language runtime unchanged.
 ```bash
 run_probe ddb-default
 run_probe ddb-default "$LAIN_DRIVER/examples/solve-cell.lain"
+run_probe ddb-default "$LAIN_DRIVER/examples/open.lain"
 run_probe ddb-default verify
 run_probe ddb-default normal 9
 run_probe ddb-default reverse 9

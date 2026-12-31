@@ -182,3 +182,21 @@ took three at 41, three with the reversed wire at 44, zero for impossible
 14 for the opaque control. Ordered answers, surviving observations and
 coverage checks passed. These counts describe the search tree. The
 earlier timing and allocation measurements above predate this change.
+
+## Open hypothesis streams
+
+Use [World driver b4dcdd0](https://github.com/Semi-0/heuristic/blob/b4dcdd0c0aa12dd9325a5e52f77e3e66d91b8f3f/docs/2026-12-31-open-hypotheses.md)
+for this revision. Pass `-` for streamed Lain input or the path to
+`examples/open.lain`. The driver installs each hypothesis into the
+original unsampled session. Each revision has its own World and fresh
+exclusions. The launcher applies the existing upstream selector at that
+revision. A previously exhausted domain cannot block a new label.
+
+`ddb:solve` on a named wire settles on the first witness. The open driver
+delivers its World, including the selected callables and TTMS evidence,
+to prewired console listeners. Use `ddb:solve-all` to enumerate independent
+tuples without merging incompatible decisions. This is now explicit in
+the finite comparison fixture. The verification command checks 21 finite
+fixtures plus both modes on the open chain at 42. Each final chain search
+took three tells. That count excludes the preceding revisions and says
+nothing about end-to-end speed.
