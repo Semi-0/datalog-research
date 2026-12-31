@@ -71,6 +71,7 @@ experiment reports.
 
 ## Runner and runtime experiments
 
+- [Executable topology facts and in-network analysis](runtime/fact-network.md)
 - [Continuation runner port](runtime/continuation-runner-port.md)
 - [Graph-declared application outputs](runtime/graph-declared-application-outputs.md)
 - [Eager installation and arithmetic procedures](runtime/eager-install-and-arithmetic-procedure.md)
