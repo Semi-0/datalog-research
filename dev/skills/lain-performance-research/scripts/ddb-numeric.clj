@@ -231,6 +231,10 @@
     (if (= "first" (second *command-line-args*))
       (check lib regress :first (cases/source (first cases/cases)) [[3 4 5]])
       (case (first *command-line-args*)
+        ("upstream" "upstream-worker")
+        ((load-file (str (io/file (.getParentFile (io/file *file*)) "ddb-upstream.clj")))
+         lib model demand-rules (first *command-line-args*) *file*
+         {:trace (:trace harness) :amb-table amb-table})
         "premises" (do (check-premises regress) (check-amb lib regress))
         "datalog" (check-datalog lib regress)
         "repair" (check-repair lib regress)

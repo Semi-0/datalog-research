@@ -219,3 +219,22 @@ that an unsupported application can fall back to ordinary execution.
 Compare observations of surviving children and validate every exclusion
 against valid answers. Distinguish TTMS evidence, the AMB withdrawal
 protocol and distributed premise management in hypothesis networks.
+
+## Verify upstream choices
+
+Use the Java 21 classpath and run_probe function above with World driver
+5231c03. Allow room for the coordinator and two additional worker JVMs.
+Keep ddb-upstream.clj, ddb-upstream.lain and ddb-amb.clj beside the driver
+script. Run from the compiler checkout in a fresh process.
+
+```bash
+run_probe ddb-numeric datalog
+run_probe ddb-numeric upstream
+```
+
+The children vector gives stock, shared exclusions, per-input exclusions
+and the two branch counts. Compare both independent replays after removing
+process IDs. Check the first-round counterexample, rejected invalid replies,
+whole-table support, retained observations, ordered answers, and AMB
+two-port interventions. The two workers share one host and exchange EDN
+over pipes. Count duplicated branch work before considering speed claims.

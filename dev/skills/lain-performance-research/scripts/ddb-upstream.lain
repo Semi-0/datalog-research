@@ -1,0 +1,38 @@
+;; One continuation for each choice frame. The source owns exactly the
+;; static proofs whose last assigned literal is its own. Runtime learning
+;; and finite-domain resolution stay in the local World search machine.
+(define upstream:choose
+  (network [s]
+    (define stack (data:get s :stack))
+
+    (define frame (data:peek stack))
+
+    (define source (data:get frame :source))
+
+    (define remaining (data:get frame :remaining))
+
+    (define candidate (data:first remaining))
+
+    (define prefix (data:put (data:get frame :prefix) source candidate))
+
+    (define here (data:get s :situation))
+
+    (define local (data:get (data:get s :ports) source))
+
+    (define static-proof (proof:match local here prefix))
+
+    (define learned (proof:match (data:get s :knowledge) here prefix))
+
+    (define proof
+      (data:pick (data:equal? :none learned) static-proof learned))
+
+    (define tail (data:put frame :remaining (data:rest remaining)))
+
+    (flow:next s
+      :stack (data:add (data:pop stack) tail)
+      :assignment prefix
+      :proof proof
+      :proposal (world:tell source candidate)
+      :next (data:pick (data:equal? :none proof)
+                       (data:get s :attempt)
+                       reuse-nogood))))
