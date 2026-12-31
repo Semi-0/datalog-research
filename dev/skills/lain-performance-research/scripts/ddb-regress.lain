@@ -1,0 +1,36 @@
+;; One layer of the finite transition relation, traversed from goal to input.
+(define regress:layer
+  (network [step]
+    (define rows (data:get step :item))
+
+    (define acc (data:get step :acc))
+
+    (define live
+      (data:where-in rows (data:vector :to) (data:get acc :wanted)))
+
+    (define missing
+      (network [column]
+        (data:exclude (data:distinct (data:column rows column))
+                      (data:column live column))))
+
+    (data:record
+      :done
+      (data:record
+        :wanted (data:distinct (data:column live :from))
+        :singles (data:concat (data:get acc :singles) (missing :single))
+        :pairs (data:concat (data:get acc :pairs) (missing :pair))))))
+
+(define regress:goal
+  (network [question]
+    (define initial
+      (data:record
+        :wanted (data:vector (data:get question :goal))
+        :singles (data:vector)
+        :pairs (data:vector)))
+
+    (data:record
+      :done
+      (query:fold regress:layer :none initial (data:get question :layers)))))
+
+(flow:machine
+  (data:record :next regress:goal :reducers (data:vector regress:layer)))

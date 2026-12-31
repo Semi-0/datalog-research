@@ -161,3 +161,26 @@ questions. Use check instead of verify to also run seven suites. Run it
 with no arms first and compare failure signatures. At the reference pair,
 four existing TTMS assertions fail and check exits nonzero. Record those
 failures. Only use the full comparison runner to evaluate production changes.
+
+## Regress a finite goal before the first child
+
+Use the same Java 21 classpath and run_probe function as the structural
+facts probe. Use embedded checkout 422709e with driver 5231c03. The
+adapter loads ddb-regress.lain next to ddb-regress.clj.
+
+```bash
+run_probe ddb-regress verify
+run_probe ddb-regress normal
+run_probe ddb-regress reverse
+```
+
+Each invocation checks five questions. The two measured runs rotate
+solver order in opposite directions in fresh JVMs. Compare nil (stock),
+singles (single-choice exclusions) and pairs (also forbid unsupported
+neighboring decisions). Cost vectors contain allocated bytes and thread
+CPU nanoseconds. The first rule derivation and query setup are separate.
+Both accelerated arms pay for building the finite relation and running
+the backward Lain fold on every timed solve. Neither reuses a previous
+question's rules. Keep the source, fresh cursor and stock library together.
+Do not install these rules in a live session. They carry no external
+support and cannot survive changes to the question or its definitions.
