@@ -12,6 +12,7 @@
             [propagators.datastructures.layered-value :as datum]
             [propagators.datastructures.support-collection :as collection]
             [propagators.experimental.ttms-branching :as branching]
+            [propagators.experimental.ttms-primitives :as primitives]
             [propagators.ids :as ids]
             [propagators.message :as message]
             [propagators.network :as net]
@@ -42,13 +43,13 @@
 
 (defn- emitted [{:keys [network tasks]}]
   (into {} (map (fn [patch]
-                 [(message/message-id patch) (first (:support/observations (:value patch)))]))
+                  [(message/message-id patch) (first (:support/observations (:value patch)))]))
         ((prop/prop-f (net/network-env-lookup network (first tasks))) [] [] network)))
 
 (defn- publish [network id base support]
   (let [[tasks n] (core/eval-cell id
-                   (message/message id (collection/content {:base base :support support}))
-                   network)]
+                                  (message/message id (collection/content {:base base :support support}))
+                                  network)]
     (nb/run-propagators n tasks)))
 
 (deftest primitives-select-only-condition-and-selected-support
@@ -64,11 +65,11 @@
             (install kind [(supported condition cp) (supported 10 ap) (supported 20 bp)])
             results (emitted fixture)]
         (is (= (if condition {:base 10 :support #{cp ap}}
-                           {:base value/nothing :support #{cp}})
+                   {:base value/nothing :support #{cp}})
                (get results output)))
         (when (= kind 'branch)
           (is (= (if condition {:base value/nothing :support #{cp}}
-                             {:base 20 :support #{cp bp}})
+                     {:base 20 :support #{cp bp}})
                  (get results other))))))))
 
 (deftest unusable-conditions-and-values-keep-their-support
@@ -200,3 +201,64 @@
       (let [after (reduce (fn [n i] (apply publish n (updates i))) network order)]
         (assert-projection after output 30 #{(premise c 2 :active) (premise b 2 :active)})
         (is (not (value/unusable? (net/network-cell-strongest after output))))))))
+
+(defn- temporal-expression [source initial updates]
+  (let [ports (zipmap (keys initial) (repeatedly ids/new-node-id))
+        step (fn [n [k t x]]
+               (let [id (ports k)
+                     status (if (value/nothing? x) :retracted :active)]
+                 (publish n id x #{(premise id t status)})))
+        start (reduce step (nb/install-cells (vals ports))
+                      (for [[k v] initial :when (not (value/nothing? v))] [k 1 v]))
+        ops (into (vec (basis/default-bindings))
+                  (concat (extension/extension-bindings primitives/session-extension)
+                          (for [[k id] ports] [k (env/cell-binding id)])))
+        compiled (compiler/compile-expr-with-bindings
+                  (parser/parse-string source) ops {:net start})
+        ready (nb/run-propagators (:net compiled) (:props compiled))]
+    {:ports ports :output (:cell compiled) :states (reductions step ready updates)}))
+
+(deftest temporal-conditions-track-both-inputs
+  (let [updates [['a 2 8] ['b 2 8] ['b 3 9] ['b 4 7] ['a 3 3]
+                 ['a 4 value/nothing] ['a 5 4]]
+        epochs [[1 1] [2 1] [2 2] [2 3] [2 4] [3 4] nil [5 4]]]
+    (doseq [[source expected]
+            [["(if (< a b) b a)" [5 8 8 9 8 7 nil 7]]
+             ["(cond [(< a b) 10 (= a b) 15 else 20])" [10 20 15 10 20 10 nil 10]]]]
+      (testing source
+        (let [{:keys [ports output states]} (temporal-expression source {'a 2 'b 5} updates)]
+          (is (= (count expected) (count states)))
+          (doseq [[n x [ta tb]] (map vector states expected epochs)]
+            (let [v (net/network-cell-strongest n output)]
+              (if ta
+                (do (is (= x (datum/layer-value v :base)))
+                    (is (= #{(premise (ports 'a) ta :active) (premise (ports 'b) tb :active)}
+                           (datum/support-of v))))
+                (is (value/nothing? (datum/layer-value v :base)))))))))))
+
+(deftest changing-the-guard-does-not-remove-installed-wires
+  (doseq [source ["(if c (-> a dest) 0)" "(if c (<-> a dest) 0)"
+                  "(cond [c (-> a dest) else 0])" "(cond [c (<-> a dest) else 0])"]]
+    (testing source
+      (let [{:keys [ports states]}
+            (temporal-expression source {'a 2 'c true 'dest value/nothing}
+                                 [['c 2 false] ['a 2 8]])
+            last-net (last states)
+            dest (net/network-cell-strongest last-net (ports 'dest))]
+        (is (false? (datum/layer-value (net/network-cell-strongest last-net (ports 'c)) :base)))
+        (is (= 8 (datum/layer-value dest :base)))
+        (is (= #{(premise (ports 'a) 2 :active)} (datum/support-of dest)))))))
+
+(deftest only-the-selected-input-supports-a-conditional-result
+  (doseq [source ["(if c a b)" "(cond [c a else b])"]]
+    (testing source
+      (let [{:keys [ports states output]}
+            (temporal-expression source {'a 2 'b 5 'c true}
+                                 [['c 2 false] ['a 2 8] ['b 2 9] ['c 3 true]])]
+        (doseq [[n [base gate k t]] (map vector states
+                                         [[2 1 'a 1] [5 2 'b 1] [5 2 'b 1]
+                                          [9 2 'b 2] [8 3 'a 2]])]
+          (let [v (net/network-cell-strongest n output)]
+            (is (= base (datum/layer-value v :base)))
+            (is (= #{(premise (ports 'c) gate :active) (premise (ports k) t :active)}
+                   (datum/support-of v)))))))))
