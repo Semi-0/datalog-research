@@ -124,3 +124,40 @@ Never use the experimental iterator in production. No global installation
 or compiler modification is needed. Heap estimates use forced GC after
 timing, with independently constructed banks sharing one cursor root.
 Use the larger batch and repeat in fresh JVMs. Report variability.
+
+## Test structural facts and nogood learning
+
+Use the whole-solve classpath above with the embedded checkout at 30f72d5
+and driver 5231c03. Run each command in its own JVM. The world probe
+temporarily replaces process-wide Vars. Keep these probes out of live sessions.
+
+```bash
+run_probe() {
+  java -Xms512m -Xmx3g -XX:ActiveProcessorCount=2 -cp "$cp_lain" clojure.main "$skill/scripts/$1.clj" "${@:2}"
+}
+run_probe ddb-nogoods
+run_probe ddb-ledger chain > /tmp/chain.edn
+run_probe read-ledger /tmp/chain.edn
+run_probe ddb-world verify a b c d shape
+run_probe ddb-world bench a b c d
+run_probe ddb-world bench lf
+run_probe ddb-world index
+run_probe ddb-world seek
+```
+
+The nogood probe checks cold, online and replayed search. Compare both
+orders and charge reduction to the experimental arm. Each cost pair gives
+thread allocation in bytes and CPU in ns. A smaller logical rule table
+does not measure live heap. Require coverage of the original finite domain,
+the same root and valid evidence. A branch limit cannot establish exhaustion.
+
+The ledger defaults to 50 steps and answer 4. Use chain for the 178-step
+hypothesis question and deeper TTMS attribution. Read exclusive rows before
+following nested costs. The world probe accepts a (compound slots), b
+(inherited assignments), c (postings) or lf (Leapfrog), d (candidate reuse)
+and shape (TTMS slot schema). Bench reports stock then candidate and paired
+wins. Index and seek report cold then warm costs. Verify checks eight
+questions. Use check instead of verify to also run seven suites. Run it
+with no arms first and compare failure signatures. At the reference pair,
+four existing TTMS assertions fail and check exits nonzero. Record those
+failures. Only use the full comparison runner to evaluate production changes.

@@ -24,16 +24,19 @@
 ;; Attribute a byte to the innermost observed call. Index 0 is the enclosing
 ;; operation. The primitive arrays avoid building a tracing graph in the hot path.
 (require '[propagators.datastructures.reducer-subnet :as reducer] '[propagators.cells.merge :as merge] '[propagators.cell-evaluator :as ce] '[propagators.helpers.task-queue :as tq])
+(require '[propagators.datastructures.support-collection :as support])
+(def chain? (= "chain" (first *command-line-args*)))
 (def targets
-  [#'reducer/reducer-subnet? #'ce/evaluate-cell #'merge/strongest-value #'merge/cell-updated? #'tq/enqueue-all #'tq/merge-queues #'net/update-net-relationship #'ids/new-node-id #'cell/cell #'cell/map->Cell #'compound/add-slot-cell #'net/as-net #'net/assoc-net-node
-   #'net/assoc-net-cell #'net/assoc-net-prop #'graph/blank-node
-   #'graph/assoc-graph #'graph/link-edge #'prop/prop #'requiring-resolve
-   #'parser/parse-string #'contract/declaration-key #'basis/stable-node-id
-   #'basis/new-cell #'effects/begin #'effects/register-cell
-   #'effects/emit-effect #'effects/emit-message #'effects/register-props
-   #'names/assign #'common/compiled-map #'patch/normalize-activation-return
-   #'runner/evaluate-propagator #'runner/evaluate-patches #'runner/apply-patch
-   #'net/update-net-dict-entry #'net/assoc-net-dict-entry #'ids/derived-id #'builder/install-cell #'builder/install-propagator #'builder/run-propagators])
+  (cond-> [#'reducer/reducer-subnet? #'ce/evaluate-cell #'merge/strongest-value #'merge/cell-updated? #'tq/enqueue-all #'tq/merge-queues #'net/update-net-relationship #'ids/new-node-id #'cell/cell #'cell/map->Cell #'compound/add-slot-cell #'net/as-net #'net/assoc-net-node
+           #'net/assoc-net-cell #'net/assoc-net-prop #'graph/blank-node
+           #'graph/assoc-graph #'graph/link-edge #'prop/prop #'requiring-resolve
+           #'parser/parse-string #'contract/declaration-key #'basis/stable-node-id
+           #'basis/new-cell #'effects/begin #'effects/register-cell
+           #'effects/emit-effect #'effects/emit-message #'effects/register-props
+           #'names/assign #'common/compiled-map #'patch/normalize-activation-return
+           #'runner/evaluate-propagator #'runner/evaluate-patches #'runner/apply-patch
+           #'net/update-net-dict-entry #'net/assoc-net-dict-entry #'ids/derived-id #'builder/install-cell #'builder/install-propagator #'builder/run-propagators]
+    chain? (conj #'support/project-layers #'support/observations #'support/undominated #'support/state-aware-projection)))
 (def buckets (java.util.HashMap.))
 (defn bucket ^long [k]
   (or (.get buckets k) (let [j (+ 2 (count targets) (.size buckets))]
@@ -118,12 +121,16 @@
   (Arrays/fill ^"[J" totals (long 0)))
 
 (require '[clojure.java.io] '[clojure.java.shell] '[search.adapter :as s])
-(def cursor (s/cursor (s/prepare) "(let-cell [x] (domain x (list 1 2 3 4)) (require (= x 4)) (solve ddb x))"))
+(def cursor (s/cursor (s/prepare) (if chain?
+                                    (slurp (clojure.java.io/resource "examples/hypotheses.lain"))
+                                    "(let-cell [x] (domain x (list 1 2 3 4)) (require (= x 4)) (solve ddb x))")))
+(def expected (if chain? '[[plus-ten triple minus-four]] [[4]]))
+(def total-steps (if chain? 178 50))
 (defn search []
   (loop [c cursor i 0]
     (if (= :running (get-in c [:machine :status]))
-      (do (assert (< i 50)) (recur (s/step c) (inc i)))
-      (do (assert (= 50 i)) (assert (= [[4]] (get-in c [:machine :done :answers]))) c))))
+      (do (assert (< i total-steps)) (recur (s/step c) (inc i)))
+      (do (assert (= total-steps i)) (assert (= expected (get-in c [:machine :done :answers]))) c))))
 (defn trace []
   (reset-counts)
   (let [t (allocated) r (search) cost (- (allocated) t)]
@@ -152,6 +159,6 @@
             :driver (git-output "-C" driver "rev-parse" "HEAD")
             :driver-dirty (boolean (seq (git-output "-C" driver "status" "--porcelain" "--" ".")))
             :java (System/getProperty "java.version")
-            :domain [1 2 3 4] :steps 50 :answers [[4]]
+            :domain (if chain? :hypotheses [1 2 3 4]) :steps total-steps :answers expected
             :plain plain :traced cost :rows (vec (sort-by :bytes > rows))})))
   (finally (shutdown-agents)))
