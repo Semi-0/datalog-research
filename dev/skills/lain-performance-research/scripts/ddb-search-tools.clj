@@ -53,4 +53,4 @@
         (assert (= (:tells result) (count seen)))
         [result seen]))))
 
-{:benchmark benchmark :trace trace-children :sample sample}
+{:solve solve :benchmark benchmark :trace trace-children :sample sample}

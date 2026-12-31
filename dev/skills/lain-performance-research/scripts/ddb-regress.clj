@@ -98,14 +98,16 @@
        (apply str (for [n '[a b c] k [1 2]]
                     (str "(define " n " ((hypo-net '" n k ") [x] (+ x " k "))) ")))
        "(require (= (c (b (a 5))) 9))])"))
-(try
-  (let [lib (search/prepare)
-        [regress setup] ((:sample harness) #(prepare lib))
-        c (search/cursor lib chain)]
-    (prn :setup setup :first-rules (second ((:sample harness) #(rules regress chain c :pairs))))
-    (check lib regress :chain chain '[[plus-ten triple minus-four]])
-    (check lib regress :paired paired '[[plus-one double minus-one] [plus-ten triple minus-thirty-four]])
-    (check lib regress :unsat (str/replace chain "41)" "42)") [])
-    (check lib regress :mixed mixed '[[a1 b1 c2] [a1 b2 c1] [a2 b1 c1]])
-    (check lib regress :opaque (str/replace chain "(+ x 1)" "(+ (+ x 1) 0)") '[[plus-ten triple minus-four]]))
-  (finally (shutdown-agents)))
+(if (= "library" (first *command-line-args*))
+  {:rules rules :prepare prepare :chain chain :mixed mixed :paired paired}
+  (try
+    (let [lib (search/prepare)
+          [regress setup] ((:sample harness) #(prepare lib))
+          c (search/cursor lib chain)]
+      (prn :setup setup :first-rules (second ((:sample harness) #(rules regress chain c :pairs))))
+      (check lib regress :chain chain '[[plus-ten triple minus-four]])
+      (check lib regress :paired paired '[[plus-one double minus-one] [plus-ten triple minus-thirty-four]])
+      (check lib regress :unsat (str/replace chain "41)" "42)") [])
+      (check lib regress :mixed mixed '[[a1 b1 c2] [a1 b2 c1] [a2 b1 c1]])
+      (check lib regress :opaque (str/replace chain "(+ x 1)" "(+ (+ x 1) 0)") '[[plus-ten triple minus-four]]))
+    (finally (shutdown-agents))))

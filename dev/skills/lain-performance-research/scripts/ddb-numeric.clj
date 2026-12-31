@@ -226,17 +226,19 @@
       (assert (cases/sound? {:outputs (get-in cur (conj path :outputs)) :knowledge (zipmap minimal (repeat #{}))} (cases/oracle f)))
       (prn (:case f) :matches true :blocked (count minimal) :wanted (count (:wanted answer))))))
 
-(try
-  (let [lib (search/prepare) regress (prepare-numeric lib)]
-    (if (= "first" (second *command-line-args*))
-      (check lib regress :first (cases/source (first cases/cases)) [[3 4 5]])
-      (case (first *command-line-args*)
-        ("upstream" "upstream-worker")
-        ((load-file (str (io/file (.getParentFile (io/file *file*)) "ddb-upstream.clj")))
-         lib model demand-rules (first *command-line-args*) *file*
-         {:trace (:trace harness) :amb-table amb-table})
-        "premises" (do (check-premises regress) (check-amb lib regress))
-        "datalog" (check-datalog lib regress)
-        "repair" (check-repair lib regress)
-        (run-numeric lib regress))))
-  (finally (shutdown-agents)))
+(if (= "library" (first *command-line-args*))
+  {:derive derive-rules :prepare prepare-numeric :four four :opaque opaque :tools harness}
+  (try
+    (let [lib (search/prepare) regress (prepare-numeric lib)]
+      (if (= "first" (second *command-line-args*))
+        (check lib regress :first (cases/source (first cases/cases)) [[3 4 5]])
+        (case (first *command-line-args*)
+          ("upstream" "upstream-worker")
+          ((load-file (str (io/file (.getParentFile (io/file *file*)) "ddb-upstream.clj")))
+           lib model demand-rules (first *command-line-args*) *file*
+           {:trace (:trace harness) :amb-table amb-table})
+          "premises" (do (check-premises regress) (check-amb lib regress))
+          "datalog" (check-datalog lib regress)
+          "repair" (check-repair lib regress)
+          (run-numeric lib regress))))
+    (finally (shutdown-agents))))
