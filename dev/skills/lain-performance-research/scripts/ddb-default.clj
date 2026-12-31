@@ -1,7 +1,7 @@
 ;; Isolated research entry point. The World and AMB libraries stay unchanged.
 (require '[clojure.java.io :as io] '[clojure.string :as str]
          '[benchmarks.cases :as cases] '[benchmarks.first-answer :as first-answer]
-         '[search.adapter :as search] '[search.stream :as stream] '[propagators.compiler-2.language.reader :as reader]
+         '[search.adapter :as search] '[search.stream :as stream]
          '[world.primitives :as world] '[propagators.compiler-2.session :as session]
          '[examples.lain.amb.repair-enumeration :as repair]
          '[examples.lain.amb.learning-checkpoint-benchmark :as bench]
@@ -193,7 +193,7 @@
         (when (and (= mode "verify") (nil? only)) (verify-open env)))
       :else
       (let [src (if mode (slurp mode) (cases/source (first cases/cases)))]
-        (if (= 'ddb:open (ffirst (reader/source-forms src)))
+        (if (stream/live-source? src)
           (with-open [input (io/reader (java.io.StringReader. src))] (live env input))
           (let [cur (search/cursor (:lib env) src)
                 routed (route env src cur)
