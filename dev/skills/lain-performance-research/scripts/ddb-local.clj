@@ -151,6 +151,7 @@
 (defn local-main [env [file & opts]]
   (let [env (update env :lib stream/console)]
     (case file
+      "heap" ((load-file (str (sibling "ddb-local-heap.clj"))) env opts)
       "check" (do (load-file (str (sibling "ddb-local-check.clj"))) (local-controls env))
       "replay" (do (load-file (str (sibling "ddb-local-check.clj"))) (replay-check (first opts) 5))
       "bench" ((load-file (str (sibling "ddb-local-check.clj"))) env opts)

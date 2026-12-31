@@ -95,6 +95,56 @@ are outside the timer. MB means one million bytes cumulatively allocated
 on the executing thread. These are whole streams and do not measure
 retained heap or the cost of one activation.
 
+## How much stays live?
+
+The sum retained **1.67 MB** per saved winning session. The ordinary chain
+retained **2.78 MB**. Keeping the rendered console data and revision trace
+alone cost about **3.9 kB** and **4.7 kB**, respectively. The 874 and 930 MB
+figures above count allocations across all revisions, including temporary
+objects the collector can reclaim while the question is running.
+
+The [heap probe](../../dev/skills/lain-performance-research/scripts/ddb-local-heap.clj)
+uses the same adaptive runner. It pauses each question immediately before
+the final offer and again inside publication of the first witness. For
+[the sum](../../dev/skills/lain-performance-research/scripts/local-sum.lain),
+offering 7 to y gives x = 3 and y = 7. For
+[the chain](../../dev/skills/lain-performance-research/scripts/local-chain.lain),
+adding minus-four completes 5 → 15 → 45 → 41. The probe checks the winning
+choices and requires console output for every question.
+
+Each row below gives **bytes per question** except for the shared starting
+heap, which is in MB per JVM. Waiting and publishing measure growth from
+that starting heap, including objects reachable from paused workers.
+After the workers exit, the probe keeps the published sessions and summaries.
+Session is the drop on releasing just the sessions. Summary is the further
+drop on releasing the traces and rendered data. Drift is the final heap
+minus the starting heap, divided by the number of questions. It includes
+changes in shared JVM state and makes the checkpoint estimates less precise
+than the two release deltas.
+
+| Question | Batch | Start MB | Waiting | Publishing | Session | Summary | Drift |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sum | 8 | 46.01 | 1,655,582 | 1,655,945 | 1,667,281 | 3,869 | -80,624 |
+| Sum | 16 | 45.37 | 1,708,119 | 1,729,808 | 1,667,675 | 3,878 | -7,229 |
+| Sum | 16 | 46.02 | 1,694,405 | 1,699,220 | 1,665,813 | 3,872 | -35,613 |
+| Sum | 8 | 45.45 | 1,702,444 | 1,716,760 | 1,666,888 | 3,880 | -19,613 |
+| Chain | 8 | 47.05 | 2,306,442 | 2,771,775 | 2,780,327 | 4,709 | -109,462 |
+| Chain | 16 | 46.18 | 2,345,580 | 2,864,573 | 2,779,920 | 4,718 | -17,049 |
+| Chain | 16 | 47.06 | 2,312,763 | 2,825,778 | 2,778,073 | 4,712 | -54,776 |
+| Chain | 8 | 46.18 | 2,342,998 | 2,851,881 | 2,779,222 | 4,720 | -30,085 |
+
+Each workload ran in two fresh Java 21 JVMs on Linux ARM64, with batch sizes
+in opposite orders. Each JVM warmed up with two questions, then shared one
+prepared library among independent workers. Each checkpoint used the median
+of the last three of seven Serial GC readings. The GC logs confirmed all
+126 requested full collections per JVM. Early readings sometimes included
+objects released by later collections. These extra collections are only
+for measuring live heap, outside the timing runs.
+
+These samples cannot establish peak heap, process RSS, native memory or
+long-term growth as more offers arrive. Saving the winning session is an
+explicit choice of the probe. The command normally returns a summary.
+
 ## Verification and reproduction
 
 The [controls](../../dev/skills/lain-performance-research/scripts/ddb-local-check.clj)
@@ -142,6 +192,18 @@ run_local_choice adaptive "$scripts/local-partial.lain"
 run_local_choice check
 run_local_choice bench normal 6
 run_local_choice bench reverse 6
+```
+
+To repeat the live heap measurements, use the same shell variables.
+
+```bash
+for workload in sum chain; do
+  for first in 8 16; do
+    java -Xms512m -Xmx4g -XX:ActiveProcessorCount=3 -XX:+UseSerialGC \
+      -Xlog:gc:file="$workload-$first.gc" -cp "$cp" clojure.main \
+      "$scripts/ddb-default.clj" local heap "$workload" "$first" "$((24-first))"
+  done
+done
 ```
 
 For live input use `run_local_choice adaptive -`. The unqualified
