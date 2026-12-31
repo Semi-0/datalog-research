@@ -263,6 +263,24 @@ static and learned exclusions and the opaque controls. Use the same
 stopping rule for comparisons with AMB. Only compare common questions.
 Costs include rule derivation per solve from a prepared cursor.
 
+## Test local choices in a live stream
+
+Use the [local choice experiment](../../../../propagators/doc/2026-12-31-ddb-local.md)
+with World driver `3f3af141dd9774f1c3e3b67cb5c38fb09302b3f8` and the
+research scripts from this branch. Run the evidence checks before
+measuring. Compare the same live stream with inverse checks off and on.
+Keep finite numeric replay separate because it omits empty revisions
+and live receipt publication.
+
+```bash
+skill="$PWD/dev/skills/lain-performance-research"
+run_probe ddb-default local check
+run_probe ddb-default local bench normal 5
+run_probe ddb-default local bench reverse 5
+run_probe ddb-default local replay normal
+run_probe ddb-default local replay reverse
+```
+
 ## Extend the hypothesis domain incrementally
 
 Use the same pinned driver and launcher. From the experiment checkout,

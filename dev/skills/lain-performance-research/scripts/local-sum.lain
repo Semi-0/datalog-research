@@ -1,0 +1,12 @@
+(choose x)
+(choose y)
+
+(constraint:+ x y 10)
+
+(console:out result)
+
+(domain x (list 3))
+(domain x (list 5))
+(domain y (list 4))
+(domain y (list 6))
+(domain y (list 7))

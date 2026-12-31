@@ -182,6 +182,7 @@
   (let [[mode n only] *command-line-args*
         env (prepare-default)]
     (cond
+      (= mode "local") ((load-file (str (sibling "ddb-local.clj"))) env (rest *command-line-args*))
       (= mode "incremental") ((load-file (str (sibling "ddb-incremental.clj"))) env route tools (rest *command-line-args*))
       (= mode "-") (live env (io/reader *in*))
       (= mode "first-control") (first-control)

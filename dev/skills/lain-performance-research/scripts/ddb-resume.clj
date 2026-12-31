@@ -72,7 +72,7 @@
             key [(get-in cur [:revision :frame]) (:outputs state) (:test state)
                  (get-in cur [:model :definitions])]
             active (and (not= arm :fresh) (eligible? cur))
-            forms (get-in cur [:model :implementations])
+            forms (or (get-in cur [:revision :numeric-offers]) (get-in cur [:model :implementations]))
             i (when (and active (= key (:key old)) (seq forms)
                          (= (:forms old) (butlast forms))) (appended (:domains old) domains))
             ;; Only narrow the proposal cursor. All declarations, closures

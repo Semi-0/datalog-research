@@ -1,0 +1,55 @@
+;; One inverse port per dependent choice. Read the actual settled World.
+;; The selector stays a fresh tell port even when its value is forced.
+(define local:choose
+  (network [s]
+    (define stack (data:get s :stack))
+
+    (define frame (data:peek stack))
+
+    (define source (data:get frame :source))
+
+    (define remaining (data:get frame :remaining))
+
+    (define candidate (data:first remaining))
+
+    (define rule (data:get s :inverse))
+
+    (define here (data:get s :situation))
+
+    (define demand (observe here (data:get rule :port)))
+
+    (define offsets (data:get rule :offsets))
+
+    (define value
+      (data:pick (data:equal? :numeric offsets)
+                 candidate
+                 (data:get offsets candidate)))
+
+    (define reject
+      (data:pick (data:equal? :ready (data:get demand :status))
+                 (data:pick (data:equal? :none value)
+                            false
+                            (not (data:equal? value (data:get demand :value))))
+                 false))
+
+    ;; Keep a rejected pivot scoped to this assignment and World.
+    (define literals
+      (data:put (data:get frame :prefix) source candidate))
+
+    (define evidence (data:index (data:get demand :evidence) :source))
+
+    (define external (data:without evidence (data:keys literals)))
+
+    (define proof
+      (data:record :kind :failure
+                   :root-id (data:get frame :root-id)
+                   :literals literals
+                   :context (data:set (data:vals external))))
+
+    (define tail (data:put frame :remaining (data:rest remaining)))
+
+    (flow:next s
+      :stack (data:pick reject (data:add (data:pop stack) tail) stack)
+      :assignment literals
+      :proof proof
+      :next (data:pick reject reuse-nogood (data:get rule :delegate)))))
