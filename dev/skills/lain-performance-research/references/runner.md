@@ -47,3 +47,41 @@ for additional diagnosis. Production line totals cover propagators/**/*.clj.
 Inspect other production roots separately if modified. A nonzero exit
 requires inspection of the stage log and stderr. Re-run failed comparisons
 in a new directory after correcting the cause.
+
+## Replay declarations on fresh roots
+
+For the isolated [shared declaration experiment](../scripts/ddb-shared.clj),
+run the normal comparison with the extra probe enabled.
+
+```bash
+lain-perf "$baseline" "$candidate" --shared-facts
+```
+
+The standard comparison runs ordinary code in both trees. The extra stage
+runs stock, first recording and warm replay on the candidate tree. Read
+shared-check.log for semantic checks, then shared-bench.log for measurements.
+Use only these additional logs to judge the experimental path. The probe
+temporarily replaces private compiler functions in dedicated JVMs. Never
+load it into a live session. It assumes the embedded compiler at 5d3b480,
+Java 21 and Heuristic 5231c03.
+
+- Each fresh cursor supplies a new question. A bank contains declaration
+  recipes from one prepared library. Report the hit count and any fallback.
+  Reject a speed result without hits or if ID replay, traces or answers differ.
+- Trial medians give hits, allocated bytes, CPU nanoseconds and wall
+  nanoseconds. Wins compare allocation and CPU respectively against stock.
+  Opening the question and loading the common library are outside the timer.
+  Cold includes capturing the declarations. Catalog setup is listed separately.
+- Batch medians give cumulative stock and replay bytes, then stock and replay
+  CPU nanoseconds. These include constructing a catalog for each replay batch.
+  Count wins over the entire prefix and report where both quantities improve.
+- Installation counts use physical installer returns. Heap estimates force GC
+  after timing and hold multiple independent banks against the same library.
+  Heap bytes and cumulative allocation measure different things.
+- For a shorter diagnostic use the same Java command and classpath as the
+  [construction probes](deterministic-tools.md#locate-construction-costs)
+  with ddb-shared.clj and one of check, batch or heap as the script argument.
+
+The checks compare the visible graph after settling. They do not prove
+that a custom extension inspecting a partially constructed declaration
+observes the same state, or that a recipe survives a library change.

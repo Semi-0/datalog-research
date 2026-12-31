@@ -48,6 +48,7 @@ When an investigation needs repeated manual inference, extract the smallest reus
 - For the four-choice DDB callback investigation use [capture and replay](references/deterministic-tools.md) and [the Lain rules](scripts/analyze.lain). Extend the schema or add a new observer when the question changes. Verify it against an independently known answer before using it for decisions.
 - For whole-solve costs use the [allocation and live heap probes](references/deterministic-tools.md#whole-solve-allocation-and-live-heap). Reconcile exclusive bytes and check call ranges before attributing cost to duplicate writes.
 - For topology changes, [test the constructed representation](references/deterministic-tools.md#test-a-post-construction-representation) against equally prepared plans. Check raw reflection, child replacement and conversion cost.
+- For cross-question reuse, [run the shared declaration probe](references/runner.md#replay-declarations-on-fresh-roots). Test a changed lexical address with the same value and verify actual hits, installation counts and cumulative break-even over fresh questions.
 - For high setup costs, [trace construction](references/deterministic-tools.md#locate-construction-costs) by reflected continuation, compiler view, and domain size. Separate first solve from identical-root reuse.
 
 ## Test and decide

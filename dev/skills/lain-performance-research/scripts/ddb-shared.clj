@@ -207,7 +207,37 @@
                (with-redefs [app/declare-closure-effects (wrap store active)] (finish child))))
     (assert (pos? (get @active :guard 0)))
     (prn :rebound sym :counts @active)))
+(require '[propagators.compiler-2.main :as m] '[propagators.compiler-2-application-runtime-test :as at]
+         '[propagators.cells.value :as value])
+(defn arithmetic []
+  (doseq [[source expected] [["(network [x] (+ x 1))" [4 6]] ["(network [x] (+ x x))" [6 10]]]]
+    (let [state (m/compile-source source)
+          root (nb/run-propagators (:net state) (:props state))
+          f (n/network-cell-strongest root (:cell state))
+          bank (volatile! {}) calls (volatile! {}) install @#'s/application
+          _ (assert (app/compiler-callable? f))
+          [a b] (with-redefs [base root owners {(app/declaration-id-key f) (app/callable-declaration f)}
+                              app/declare-closure-effects (wrap bank calls)]
+                  (let [a (install root f)]
+                    [a (install (:network a) f)]))
+          net (:network b)
+          frame #(:frame-id (app/application-topology-for-result net (:out %)))
+          local #(env/lexical-binding-id net 'x (frame %))
+          write @#'at/seed-and-run
+          start (write net (:in b) 5)
+          both (write start (:in a) 3)
+          results #(mapv (fn [x] (n/network-cell-strongest % (:out x))) [a b])]
+      (prn :source source :effects @calls :results (results both) :frames (not= (frame a) (frame b)))
+      (assert (pos? (get @calls :hit 0)))
+      (assert (and (frame a) (frame b) (not= (frame a) (frame b))))
+      (assert (and (local a) (local b) (not= (local a) (local b))))
+      (assert (= [3 5] (mapv #(n/network-cell-strongest both (local %)) [a b])))
+      (assert (= expected (results both)))
+      (assert (value/nothing? (first (results start))))
+      (assert (every? value/nothing? (results net))))))
+
 (defn verify-replay []
+  (arithmetic)
   (let [store (volatile! {})]
     (with-redefs [app/declare-closure-effects (wrap store (volatile! {}))] (finish (question 4)))
     (check-change store)
@@ -248,7 +278,80 @@
   (bench :four #(question 4) 15)
   (doseq [[k source _] questions :when (#{:chain :skip :irrelevant :unsatisfiable} k)]
     (bench k #(s/cursor library source) 5)))
+;; Creation counts and forced-GC estimates are deliberately outside timing.
+(defn installs [cur registry]
+  (let [make prop/construct-propagator counters (volatile! {}) calls (volatile! 0)
+        observed (with-redefs [prop/construct-propagator
+                               (fn [& args]
+                                 (let [f (apply make args)]
+                                   (if (= 5 (count args))
+                                     (fn [net] (let [result (f net)] (vswap! calls inc) result))
+                                     f)))
+                               app/declare-closure-effects (if registry (wrap registry counters) original)]
+                   (finish cur))]
+    (assert (= [[4]] (get-in observed [1 :done :answers])))
+    (prn :installations (if registry :replay :stock) @calls @counters)))
+(def held (atom nil))
+(defn live []
+  (System/gc)
+  (Thread/sleep 120)
+  (.getUsed (.getHeapMemoryUsage (java.lang.management.ManagementFactory/getMemoryMXBean))))
+(defn registry []
+  (let [store (volatile! {}) counters (volatile! {})]
+    (with-redefs [app/declare-closure-effects (wrap store counters)]
+      (finish (question 4)))
+    (assert (pos? (get @counters :hit 0)))
+    store))
+(defn measure-storage []
+  (let [cur (question 4)]
+    (installs cur nil)
+    (installs cur (registry)))
+  (dotimes [_ 5] (registry))
+  (doseq [cnt [4 12]]
+    (dotimes [_ 2] (live))
+    (let [before (live)]
+      (reset! held (vec (repeatedly cnt registry)))
+      (live)
+      (let [during (live)]
+        (reset! held nil)
+        (live)
+        (prn :banks cnt :retained-per-bank (quot (- during before) cnt)
+             :drift-per-bank (quot (- (live) before) cnt))))))
+
+;; One bank per batch. Count both catalog construction and first recording.
+(defn batch [cursors shared?]
+  (let [a (.getCurrentThreadAllocatedBytes clock) b (.getCurrentThreadCpuTime clock)
+        store (when shared? (volatile! {}))
+        run (fn []
+              (mapv (fn [cur]
+                      (let [r (sample cur store)]
+                        [(- (.getCurrentThreadAllocatedBytes clock) a)
+                         (- (.getCurrentThreadCpuTime clock) b)
+                         (:result r) (:hits r)])) cursors))]
+    (if shared?
+      (let [[network descriptions] (catalog)]
+        (with-redefs [base network owners descriptions] (run)))
+      (run))))
+(defn amortize []
+  (let [series
+        (mapv (fn [i]
+                (let [cursors (mapv question [4 3 2 4 3])
+                      [first-run second-run] [(batch cursors (odd? i)) (batch cursors (even? i))]
+                      [stock shared] (if (odd? i) [second-run first-run] [first-run second-run])]
+                  (mapv (fn [[a b x] [c d y hits]]
+                          (assert (= x y))
+                          (assert (pos? hits))
+                          [a c b d]) stock shared))) (range 12))
+        pairs (drop 4 series)]
+    (doseq [i (range 5)]
+      (prn :batch (inc i) :medians (mapv (fn [j] (med (map #(get-in % [i j]) pairs))) (range 4))
+           :wins (mapv (fn [j] (count (filter #(< (get-in % [i (inc j)]) (get-in % [i j])) pairs))) [0 2])))))
+
 (try
-  (case (first *command-line-args*) "check" (verify-replay) "bench" (benchmark)
-        (do (verify-replay) (benchmark)))
+  (case (first *command-line-args*)
+    "check" (verify-replay)
+    "bench" (do (benchmark) (amortize) (measure-storage))
+    "heap" (measure-storage)
+    "batch" (amortize)
+    nil (do (verify-replay) (benchmark) (amortize) (measure-storage)))
   (finally (shutdown-agents)))
