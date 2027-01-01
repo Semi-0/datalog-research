@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+mkdir "$tmp/bias"
+for mode in probability priority repair;do
+  sed "1s/bias.policy/bias.$mode/" "$ROOT/lain-ddb-$mode-alpha3/dev/bias/policy.clj" > "$tmp/bias/$mode.clj"
+done
+test "$(head -1 "$P/BUILD-INFO")" = 1fc9abed89a67d89de7d3a0088e9fe316b52b853
+printf -v jars '%s:' "$P"/lib/*
+cd "$LAB/examples"
+exec "$P/jre/bin/java" -Xms512m -Xmx4g -XX:ActiveProcessorCount=2 -cp "$jars$tmp:$LAB" clojure.main "$here/cold.clj" "$@"
