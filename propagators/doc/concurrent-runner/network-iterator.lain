@@ -1,0 +1,124 @@
+;; Propagator network runner | one concurrent iteration in Lain
+;; One task is a wave of activations reading the same immutable net.
+;; The driver resumes only after patches and wakeups have been joined.
+
+(define network-iterator-constructor
+  (network [tasks-empty? take-task add-tasks evaluate-propagator evaluate-patches]
+    (network [net tasks done fail continue]
+      (if (tasks-empty? tasks)
+        (done net)
+        (take-task net tasks
+          (network [wave remaining]
+            (evaluate-propagator wave net
+              (network [patches snapshot]
+                (evaluate-patches patches snapshot
+                  (network [new-tasks updated]
+                    (continue updated (add-tasks remaining new-tasks)))
+                  fail))
+              fail)))))))
+
+;; The queue is a linked list of runnable propagators.
+(define no-tasks (list))
+
+(define tasks-empty?
+  (network [tasks]
+    (empty-list? tasks)))
+
+(define add-tasks
+  (network [remaining fresh]
+    (if (tasks-empty? remaining)
+      fresh
+      (cons (car remaining) (add-tasks (cdr remaining) fresh)))))
+
+(define take-two
+  (network [net tasks selected]
+    (define tail (cdr tasks))
+    (if (tasks-empty? tail)
+      (selected tasks no-tasks)
+      (selected (list (car tasks) (car tail)) (cdr tail)))))
+
+;; Each propagator is a network from a snapshot to a patch.
+;; Neither activation sees the other's output.
+(define evaluate-wave
+  (network [wave net success fail]
+    (define first-patch ((car wave) net))
+    (define tail (cdr wave))
+    (if (tasks-empty? tail)
+      (success (list first-patch) net)
+      (success (list first-patch ((car tail) net)) net))))
+
+;; Each patch takes the latest net, not the snapshot it read.
+(define evaluate-patches
+  (network [patches net success fail]
+    (if (tasks-empty? patches)
+      (success no-tasks net)
+      ((car patches) net
+        (network [fresh updated]
+          (evaluate-patches (cdr patches) updated
+            (network [more final]
+              (success (add-tasks fresh more) final))
+            fail))
+        fail))))
+
+(define advance
+  (network-iterator-constructor
+    tasks-empty? take-two add-tasks evaluate-wave evaluate-patches))
+
+(define drive
+  (network [net tasks done fail]
+    (advance net tasks done fail
+      (network [updated pending]
+        (drive updated pending done fail)))))
+
+;; Example graph. Two writers refine one lower bound.
+;; reading -> increment and double -> bound -> square -> output
+(define graph
+  (network [reading bound output]
+    (network [read]
+      (read reading bound output))))
+
+(define square
+  (network [snapshot]
+    (define candidate
+      (snapshot (network [x b y] (* b b))))
+    (network [current success fail]
+      (current
+        (network [x b y]
+          (success no-tasks (graph x b candidate)))))))
+
+;; Cell behavior owns strongest selection and neighbor notification.
+(define contribute
+  (network [value]
+    (network [current success fail]
+      (current
+        (network [x b y]
+          (if (> value b)
+            (success (list square) (graph x value y))
+            (success no-tasks current)))))))
+
+(define increment
+  (network [net]
+    (net (network [x b y] (contribute (+ x 1))))))
+
+(define double-reading
+  (network [net]
+    (net (network [x b y] (contribute (* x 2))))))
+
+(define initial (graph 3 0 0))
+
+(define observe
+  (network [net]
+    (net (network [x b y] y))))
+
+(define failed (network [reason] reason))
+
+(define forward
+  (drive initial (list increment double-reading) observe failed))
+
+(define backward
+  (drive initial (list double-reading increment) observe failed))
+
+(define result
+  (str "Forward = " forward " | Reverse = " backward))
+
+(display result)

@@ -1,0 +1,13 @@
+(define stopped
+  (drive initial no-tasks observe failed))
+
+(define broken
+  (network [snapshot]
+    (network [current success fail]
+      (fail "rejected"))))
+
+(define rejected
+  (drive initial (list broken) observe failed))
+
+(define single
+  (drive initial (list increment) observe failed))
