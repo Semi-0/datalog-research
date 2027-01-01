@@ -1,0 +1,12 @@
+(define left
+  (+ reading 1))
+
+(define right
+  (* reading 2))
+
+(define total
+  (+ left right))
+
+(console:out total)
+
+(define reading 3)
