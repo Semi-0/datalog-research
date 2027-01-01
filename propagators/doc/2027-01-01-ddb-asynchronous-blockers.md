@@ -90,3 +90,5 @@ Use the repository's [frontiers](../../differential_dataflow/frontier.clj), [ver
 Combining outstanding versions requires the minimal antichain of their union. Here `frontier-meet` takes the maximum of scalar frontiers and would miss a lagging worker. A frontier can establish that work at a revision has drained only if accounting is complete. It cannot certify domain coverage. Likewise, adding two copies of a signed proof and withdrawing one leaves weight one. Duplicate delivery needs a stable update identity or an exactly-once protocol.
 
 Next, replace the simulated knowledge vector with a solver-local cell and publish one justified update as it is learned. Keep transport internal. Delay, reorder and duplicate those messages across independent workers. Track the frontier while checking domain closure separately. Compare against exhaustive answers, live provenance, causal histories, reflective edits and unsplit alpha.3 costs before considering integration.
+
+[Future research on derivation provenance and hypothetical repair](2027-01-01-reasons-and-hypothetical-repair.md)
