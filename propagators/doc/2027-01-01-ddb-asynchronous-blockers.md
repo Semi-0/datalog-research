@@ -39,3 +39,54 @@ An atomic cell merge prevents concurrent contributions from overwriting one anot
 The [released runner](https://github.com/Semi-0/lain-infrastructure/blob/9d585e9883285851ca9645c052d523d84ad527ed/src/propagators/infra/runner.clj) returns an immutable network. Start with independent child worlds and local runners. For shared topology, investigate committing a complete activation or registering then rechecking the observed revision. Keep physical scheduling separate from logical world identity.
 
 **Test** — Force the read, write and registration interleaving above. Compare final values, supports, reflected neighbors and pending work against sequential execution. Include duplicate installation and concurrent late binding. Require no lost wakeups, no duplicate logical edges and no speculative external effects.
+
+## Results from the first experiments
+
+All three experiments use the [alpha.3 release](https://github.com/Semi-0/lain-lang/releases/tag/v0.1.0-alpha.3) on Linux ARM64, runtime `1fc9abe`, compiler `5b79e77`, infrastructure `9d585e9` and the bundled Java 17. The installed control passed 740 tests with 4,282 assertions. A separate control replay matched 28 live stages across 13 cases. Those checks establish the baseline. The experimental adapters have the narrower checks below.
+
+Each link points to a pinned implementation with replay commands. Figures are medians from warmed runs in two orders, with decimal MB of cumulative allocation. CPU covers the calling thread for the single-thread experiments and the coordinator and both workers for the split. Compare within each row only. The workloads and timing boundaries differ. None of the branches alters production source.
+
+| Experiment | Work timed | Alpha.3 → experiment CPU ms | Alpha.3 → experiment MB |
+| --- | --- | ---: | ---: |
+| [Temporal proofs](https://github.com/Semi-0/lain-runtime-clojure/tree/44b4d37d5d619c2aa6e1e732c22cea412392642f/dev/temporal) | Eight submissions with reflective observations | 479.59 → 452.53 | 652.64 → 629.94 |
+| [Local decisions](https://github.com/Semi-0/lain-runtime-clojure/tree/fdca9cbf67517514435a895fb7a77e04821fef26/dev/autonomous) | Sum of seven question medians, extraction through report | 386.52 → 277.30 | 533.43 → 383.60 |
+| [Two workers](https://github.com/Semi-0/lain-runtime-clojure/tree/b90d600c3d2bc1a2ed897a9408ce846d92af6dba/dev/concurrency) | Prepared two-triple solve | 121.55 → 249.46 | 170.86 → 320.42 |
+| Two workers | Prepared unsatisfiable solve | 126.26 → 343.15 | 187.65 → 373.86 |
+| Two workers | Prepared chained hypotheses | 71.26 → 189.53 | 102.46 → 209.42 |
+
+### A. A remembered exclusion can become applicable again
+
+The fixed Boolean gate alternates between two pure hypotheses. Consecutive revisions compress into inclusive runs 1–2, 3–4 and 5–6. On the return to true at revision 5, the solver uses an old failure with current supporting evidence. The test compares public proofs, paths, answers, cell identities, statuses and neighbor counts. The same-time conflict drops the cache. Pruning replaces some conflict events, so the detailed trace changes. CPU samples overlap. No history was deleted or retained-heap saving established.
+
+Before general use, test changes to an unobserved capture, replacement of a definition under the same name, multiple independent justifications and dormant readers of old revisions. Reattaching current evidence to a remembered failure requires a justification for every dependency. This experiment supplies that guarantee through its fixed input protocol.
+
+### B. A proof can affect a later choice within one solve
+
+The Lain policy emits jobs from immutable parent situations. When spare = 1, the solver discovers that x = 1 fails independently of spare. When spare = 2, the proof excludes x = 1. Disabling delivery costs a sixth child and a second conflict. With delivery the solver visits five children and encounters one conflict, matching stock. Both answers survive.
+
+All seven forward reports matched the release. Under reversed delivery the transfer tree swaps which sibling learns and which prunes. Other report fields and the remaining six results agree. An ordered output cannot disguise a different causal history. Keep replay order visible. The harness simulates scheduling with one queue and a local knowledge vector. It does not establish simultaneous live subscriptions. Its timing also includes fewer continuation calls, so the savings cannot be attributed to message passing alone.
+
+### C. Whole-snapshot publication and parallel partitioning are separate tests
+
+Two writers raced installation against a cell update in 4,000 trials. Publishing a settled immutable snapshot with compare-and-set and retrying pure work preserved the tested values and topology. Half the trials deliberately forced a retry. This says nothing about retrying external effects.
+
+Splitting the first choice across workers preserved ordered answers but increased cost on every timed case. In the unsatisfiable case both sequential and concurrent splits visited 11 children and hit two conflicts against 10 children and one conflict in stock. Splitting itself duplicated proof discovery. The additional cost of parallel execution remains unexplained. Keep this design out of production.
+
+## Progress tracking and the next experiment
+
+Use the repository's [frontiers](../../differential_dataflow/frontier.clj), [version closure rule](../../differential_dataflow/versioned_graph.clj#L128-L135) and [signed multisets](../../differential_dataflow/multiset.clj). All 52 assertions across the two frontier and multiset suites passed. For a fixed revision, include every producer still able to generate work and all outstanding deliveries.
+
+```clojure
+(require '[differential-dataflow.frontier :as f])
+
+(defn finished? [revision worker-a worker-b in-flight]
+  (let [pending (f/frontier (concat worker-a worker-b in-flight))]
+    (not (f/frontier-lte-version? pending revision))))
+
+(assert (not (finished? 3 [4] [4] [3])))
+(assert (finished? 3 [4] [4] []))
+```
+
+Combining outstanding versions requires the minimal antichain of their union. Here `frontier-meet` takes the maximum of scalar frontiers and would miss a lagging worker. A frontier can establish that work at a revision has drained only if accounting is complete. It cannot certify domain coverage. Likewise, adding two copies of a signed proof and withdrawing one leaves weight one. Duplicate delivery needs a stable update identity or an exactly-once protocol.
+
+Next, replace the simulated knowledge vector with a solver-local cell and publish one justified update as it is learned. Keep transport internal. Delay, reorder and duplicate those messages across independent workers. Track the frontier while checking domain closure separately. Compare against exhaustive answers, live provenance, causal histories, reflective edits and unsplit alpha.3 costs before considering integration.
