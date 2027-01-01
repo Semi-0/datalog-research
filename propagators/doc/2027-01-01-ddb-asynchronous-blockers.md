@@ -92,3 +92,5 @@ Combining outstanding versions requires the minimal antichain of their union. He
 Next, replace the simulated knowledge vector with a solver-local cell and publish one justified update as it is learned. Keep transport internal. Delay, reorder and duplicate those messages across independent workers. Track the frontier while checking domain closure separately. Compare against exhaustive answers, live provenance, causal histories, reflective edits and unsplit alpha.3 costs before considering integration.
 
 [Future research on derivation provenance and hypothetical repair](2027-01-01-reasons-and-hypothetical-repair.md)
+
+[Follow-up measurements of three choice policies](2027-01-01-ddb-choice-bias.md)
