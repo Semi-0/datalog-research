@@ -1,0 +1,7 @@
+(define advance
+  (network [previous]
+    (if (runner:has-result? previous)
+      (runner:publish previous)
+      (if (runner:has-work? previous)
+        (runner:activate previous 2)
+        previous))))

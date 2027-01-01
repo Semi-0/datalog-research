@@ -1,0 +1,13 @@
+(define drain
+  (network [state step]
+    (if (runner:has-result? state)
+      (drain (step state) step)
+      (if (runner:has-work? state)
+        (drain (step state) step)
+        state))))
+
+(define finished
+  (drain (runner:start 3) advance))
+
+(define answer
+  (runner:result finished))

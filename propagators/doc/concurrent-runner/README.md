@@ -75,3 +75,40 @@ This is a proposed use of the runner. Alpha.3's existing search continuation sti
 - Measure elapsed time, total worker and coordinator CPU, cumulative allocated bytes, activations, replays, commit retries and queue depth. Compare identical workloads. A faster run that loses a wakeup or publishes an invalid explanation fails.
 
 See [the prior concurrency probes](../2027-01-01-ddb-asynchronous-blockers.md) and [the sequential policy controls](../ddb-cold/README.md).
+
+## Executable experiment A · an advance network as a message
+
+[advance.lain](advance.lain) owns the scheduling decision. [work.lain](work.lain) is the pure late-input graph. [drain.lain](drain.lain) repeatedly applies a step network as a first-class argument inside a disposable JVM editor session. Inspect `answer` for the result. The host snapshots the compiled graph before installing the runner, so the workers never try to schedule their own controller.
+
+[controller.lain](controller.lain) exercises the same advance definition with the released TTMS library in a second session. The research editor uses an older compiler and lacks this library. Both sessions operate on copies of the same prepared editor graph through [session.clj](session.clj). No running editor pane is changed. The host supplies the thread pool, immutable snapshot access, activation and patch primitives. It also supplies test inputs and checks results.
+
+From the research checkout with Java 21, Clojure CLI and the unpacked alpha.3 package, run
+
+```bash
+P=/absolute/path/to/alpha3/package propagators/doc/concurrent-runner/run
+```
+
+The runner files require this experiment's session bindings. They cannot be run independently with plain lain run. The separate [fan-in example](fan-in.lain) works with the released CLI.
+
+After loading the controller, the test sends ordinary Lain forms like these, one submission per line.
+
+```lain
+(ttms:send incoming 1 advance)
+
+(ttms:send incoming 1 advance)
+
+(ttms:send incoming 2 advance)
+```
+
+Revision 1 computes two activation results on a common snapshot. Repeating revision 1 leaves the state unchanged. Revision 2 publishes the first result through the original patch evaluator. Publication also merges the evaluator's returned tasks into the remaining queue. The selected batch was already removed from that queue, allowing fresh wakeups to survive. No readiness test examines cell values.
+
+Observed locally on the editor backend and alpha.3 library classpath
+
+```text
+Editor answer 10
+TTMS answer 10 steps 15 batches 5
+```
+
+The test checks equality of both completed immutable networks with a FIFO run, including their topology. An extra step after draining leaves the snapshot unchanged. A countdown latch requires two worker jobs to overlap before they evaluate a pair. It provides no evidence of throughput gains. The 100-step assertion is a test timeout for this fixture.
+
+This is a synchronized two-worker batch experiment. Results are published individually in queue order. Publication does not overlap activation. Only use this with the supplied pure arithmetic graph. The adapter has no stale-read validation, effect isolation for arbitrary user programs, concurrent topology protocol or independent worker completion tracking. The TTMS driver sends the next revision after the previous submission settles. Bursty concurrent delivery, shared-cell races and autonomous DDB remain untested.
